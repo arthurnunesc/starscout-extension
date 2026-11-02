@@ -116,3 +116,43 @@ Store screenshots are stored in `docs/store-assets/screenshots/`.
 - Required dimensions: 440x280.
 - Promotional imagery must not imply proof of fake stars, fake users, or fake
   repositories.
+
+## Publish an update to the existing listing
+
+1. Check that the package manifest version is `0.1.3` and is greater than the
+   currently published version. Each new Store package must have a higher
+   version and include all extension files, changed and unchanged.
+2. In the [Chrome Developer Dashboard](https://chrome.google.com/webstore/devconsole),
+   open the existing StarScout item, ID `ddnenpmampfmhlndeebggeoaehjmdmnb`.
+   Do not create a new item. On **Package**, select **Upload New Package** and
+   upload `extension/.output/starscout-extension-0.1.3-chrome.zip`.
+3. Check the listing and distribution settings. If **Percentage rollout** is
+   available, select 100% before submitting. Google currently offers partial
+   rollout only for eligible existing items with over 10,000 seven-day active
+   users. Submit for review. If automatic publishing is disabled, publish the
+   approved update from the Dashboard. Submission alone does not update users.
+   See Google's [update instructions](https://developer.chrome.com/docs/webstore/update).
+
+A [GitHub release](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
+can provide release notes and downloadable files, but it does not upload or
+publish the Chrome Web Store item. Complete the Dashboard steps separately.
+
+## Update installed extensions
+
+After Store publication, Chrome and Brave normally update installed extensions
+automatically, but not instantly or on a guaranteed schedule. The developer
+cannot force an immediate update for all users. Chrome checks periodically and
+may wait until the extension is idle before installing an update; new permission
+warnings can also require user approval. See Google's [update lifecycle](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)
+and [Store update guide](https://developer.chrome.com/docs/webstore/update).
+
+To check manually after publication, open `chrome://extensions` in Chrome or
+`brave://extensions` in Brave, enable **Developer mode**, and click **Update**.
+This checks all installed extensions; it does not guarantee immediate installation.
+Check that StarScout shows version `0.1.3`, then refresh any open GitHub tabs.
+See [Chrome's manual update steps](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle#update-extensions-manually)
+and this [Brave community guidance](https://community.brave.app/t/how-to-get-chrome-extension-up-to-date/43177/2).
+
+Do not add `runtime.requestUpdateCheck()` for routine releases: Chrome already
+checks automatically and [discourages its use](https://developer.chrome.com/docs/extensions/reference/api/runtime#method-requestUpdateCheck)
+outside limited cases.

@@ -9,7 +9,7 @@ The following were verified during the build process:
 
 - [x] **Manifest name**: `StarScout - See Suspected Non-Legit Stars on GitHub repos`
 - [x] **Manifest description**: `Shows suspected non-legit stars on public GitHub repository pages.`
-- [x] **Manifest version**: `0.1.2`
+- [x] **Manifest version**: `0.1.3`
 - [x] **Action default title**: `StarScout - See Suspected Non-Legit Stars on GitHub repos`
 - [x] **Icons present**: 16, 32, 48, 96, 128
 - [x] **Permissions**: empty array (no extension permissions requested)
@@ -33,7 +33,7 @@ Store updates:
    ```sh
    cd extension
    pnpm zip
-   unzip .output/starscout-extension-0.1.2-chrome.zip -d /tmp/starscout-store-test
+   unzip .output/starscout-extension-0.1.3-chrome.zip -d /tmp/starscout-store-test
    ```
    Then open `chrome://extensions`, enable Developer mode, click **Load unpacked**,
    and select `/tmp/starscout-store-test`.
@@ -45,6 +45,9 @@ Store updates:
    - [x] Hover, click, and keyboard-focus the badge and verify the popover opens with aggregate metrics
    - [x] Verify the badge and popover do not navigate away when clicked
    - [x] Verify popover attribution and dataset cutoff are present
+   - [x] Verify the badge appears on GitHub's React sidebar, where the star count is not a link
+   - [x] Verify exactly one visible badge appears when the page contains hidden and visible sidebar copies
+   - [ ] Verify the legacy sidebar and narrow-screen repository details still show the badge
 
 3. **Not-analyzed repository**:
    - [x] Navigate to `https://github.com/octocat/Hello-World`

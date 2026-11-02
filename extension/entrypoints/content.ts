@@ -204,6 +204,18 @@ function findSidebarStarStat(repo: GitHubRepo): HTMLElement | null {
     }
   }
 
+  // GitHub's React sidebar renders stars as a span instead of a stargazers link.
+  // It can render both narrow and wide sidebars, so use only the visible copy.
+  const starIcons = document.querySelectorAll<SVGElement>(
+    'main .mt-2 > span > svg.octicon-star',
+  );
+  for (const icon of starIcons) {
+    const stat = icon.closest<HTMLElement>('.mt-2');
+    if (stat && stat.querySelector('strong') && isVisible(stat)) {
+      return stat;
+    }
+  }
+
   return null;
 }
 

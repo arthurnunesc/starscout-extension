@@ -216,7 +216,7 @@ pnpm zip
 The generated package for Store updates is written to:
 
 ```text
-extension/.output/starscout-extension-0.1.2-chrome.zip
+extension/.output/starscout-extension-0.1.3-chrome.zip
 ```
 
 For Firefox, use `WXT_PUBLIC_STARSCOUT_API_BASE_URL="https://starscout-extension-api.arthurnun.es" pnpm zip:firefox`.
