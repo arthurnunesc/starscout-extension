@@ -12,6 +12,7 @@ use tokio::{
     sync::oneshot,
     time::{Instant, timeout_at},
 };
+use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
 fn main() -> ExitCode {
     let result = match std::env::args().nth(1).as_deref() {
@@ -19,15 +20,22 @@ fn main() -> ExitCode {
         Some("readiness") => probe("/ready"),
         Some(_) => Err("Usage: starscout-api [healthcheck|readiness]".into()),
         None => Config::from_env().and_then(|cfg| {
-            tracing_subscriber::fmt()
-                .with_max_level(cfg.log_level)
+            // Dependency diagnostics can include SQL or HTTP URLs. Log only
+            // application events, which use templates and omit repo and IP.
+            let filter = tracing_subscriber::filter::Targets::new()
+                .with_target("starscout_api", cfg.log_level);
+            tracing_subscriber::registry()
+                .with(tracing_subscriber::fmt::layer().with_filter(filter))
                 .init();
-            tokio::runtime::Builder::new_multi_thread()
+            let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
-                .map_err(|_| "Tokio initialization failed")?
-                .block_on(run(cfg))
-                .map_err(str::to_owned)
+                .map_err(|_| "Tokio initialization failed")?;
+            let result = runtime.block_on(run(cfg));
+            // The async drain has its own budget. Do not then wait indefinitely
+            // for a blocking DNS task or another runtime worker at process exit.
+            runtime.shutdown_background();
+            result.map_err(str::to_owned)
         }),
     };
     if let Err(message) = result {

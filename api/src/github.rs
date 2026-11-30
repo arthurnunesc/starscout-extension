@@ -82,7 +82,11 @@ impl GitHub {
             .push(repo);
         let origin = self.base.origin();
         for redirects in 0..=MAX_REDIRECTS {
-            if url.origin() != origin || !matches!(url.scheme(), "http" | "https") {
+            if url.origin() != origin
+                || !matches!(url.scheme(), "http" | "https")
+                || !url.username().is_empty()
+                || url.password().is_some()
+            {
                 return Err(LookupFailure::Failed);
             }
             let mut request = self
@@ -130,6 +134,13 @@ impl GitHub {
             }
             let payload: Payload =
                 serde_json::from_slice(&body).map_err(|_| LookupFailure::Failed)?;
+            if payload.full_name.is_empty()
+                || payload.node_id.is_empty()
+                || payload.id <= 0
+                || payload.stargazers_count < 0
+            {
+                return Err(LookupFailure::Failed);
+            }
             return Ok(Metadata {
                 canonical_full_name: payload.full_name,
                 github_repo_id: payload.id,

@@ -108,9 +108,16 @@ impl Repository {
         &self,
         future: impl Future<Output = Result<T, sqlx::Error>>,
     ) -> Result<T, sqlx::Error> {
-        timeout(self.statement, future)
+        let start = Instant::now();
+        let result = timeout(self.statement, future)
             .await
-            .map_err(|_| sqlx::Error::Protocol("query deadline expired".into()))?
+            .unwrap_or_else(|_| Err(sqlx::Error::Protocol("query deadline expired".into())));
+        tracing::debug!(
+            elapsed_ms = start.elapsed().as_millis() as u64,
+            success = result.is_ok(),
+            "postgres statement"
+        );
+        result
     }
 
     pub async fn ready(&self) -> Result<(), sqlx::Error> {
