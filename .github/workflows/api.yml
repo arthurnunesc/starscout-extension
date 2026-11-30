@@ -46,7 +46,7 @@ jobs:
       - name: Benchmark fixture and report checks
         run: |
           uv pip install --python backend/.venv/bin/python psycopg-pool==3.3.0
-          python3 -m unittest discover -s api/tests -p 'test_*.py'
+          backend/.venv/bin/python -m unittest discover -s api/tests -p 'test_*.py'
           bash api/tools/benchmark.sh --fixture-check
       - name: Image and rollback rehearsal
         run: bash api/tools/integration.sh images --check-cleanup

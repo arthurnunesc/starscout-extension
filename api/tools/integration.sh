@@ -10,20 +10,22 @@ if [[ ${1:-} != --isolated ]]; then
 fi
 shift
 mode=${1:-}
-[[ $mode =~ ^(reference|all|images|guard|comparators|extension|usage)$ ]] || {
-    echo "Usage: $0 {reference|all|images|guard|comparators|extension|usage} [--check-cleanup] [--capture] [--local-postgres BIN [--local-postgres-lib LIB]]" >&2
+[[ $mode =~ ^(reference|all|images|guard|comparators|extension|usage|screen)$ ]] || {
+    echo "Usage: $0 {reference|all|images|guard|comparators|extension|usage|screen} [--check-cleanup] [--local-postgres BIN] [-- SCREEN_ARGS]" >&2
     exit 2
 }
 shift
 check=false
 capture=()
 pgbin=
+extra=()
 while (($#)); do
     case "$1" in
         --check-cleanup) check=true; shift ;;
         --capture) [[ $mode == reference ]]; capture=(--capture); shift ;;
         --local-postgres) pgbin=$(realpath "$2"); shift 2 ;;
         --local-postgres-lib) export LD_LIBRARY_PATH; LD_LIBRARY_PATH=$(realpath "$2"); shift 2 ;;
+        --) [[ $mode == screen ]]; shift; extra=("$@"); break ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -48,6 +50,16 @@ if [[ -z $pgbin ]]; then
     if [[ -n ${XDG_RUNTIME_DIR:-} && -S $XDG_RUNTIME_DIR/docker.sock ]]; then
         DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
     fi
+    if [[ $(uname -s) == Darwin ]]; then
+        if [[ -S $HOME/.docker/run/docker.sock ]]; then
+            DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"
+        fi
+        plugin=/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose
+        if [[ -x $plugin ]]; then
+            mkdir "$DOCKER_CONFIG/cli-plugins"
+            ln -s "$plugin" "$DOCKER_CONFIG/cli-plugins/docker-compose"
+        fi
+    fi
 fi
 compose=(docker compose -p "$project" --project-directory "$run" --env-file "$run/empty.env"
          -f "$root/infra/docker-compose.test.yml")
@@ -60,7 +72,9 @@ cleanup() {
     trap - EXIT
     trap '' INT TERM
     if [[ -n $child ]]; then
-        kill -TERM -- "-$child" 2>/dev/null || true
+        # If interrupted before the launcher calls setsid(), terminate the
+        # launcher PID rather than waiting on an un-signalled child.
+        kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null || true
         wait "$child" 2>/dev/null || true
         if kill -0 -- "-$child" 2>/dev/null; then
             kill -KILL -- "-$child" 2>/dev/null || true
@@ -158,7 +172,7 @@ export STARSCOUT_DATABASE_URL="$TEST_POSTGRES_DSN"
 "$python" "$root/api/tools/owned_db.py"
 
 run_child() {
-    setsid "$@" &
+    "$python" -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' "$@" &
     child=$!
     local status=0
     wait "$child" || status=$?
@@ -174,5 +188,6 @@ case "$mode" in
     comparators) run_child "$python" "$root/api/tools/verify.py" comparators --rust "$root/api/target/debug/starscout-api" ;;
     extension) run_child "$python" "$root/api/tools/extension_check.py" "$root/api/target/debug/starscout-api" ;;
     usage) run_child "$python" "$root/api/tools/usage_check.py" "$root/api/target/debug/starscout-api" ;;
+    screen) run_child "$python" "$root/api/tools/local_screen.py" "${extra[@]}" ;;
     images) run_child "$python" "$root/api/tools/images.py" "$project" "$db_id" "$volume" ;;
 esac

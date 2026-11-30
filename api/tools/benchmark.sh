@@ -3,6 +3,16 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 case "${1:-}" in
+    --local-screen)
+        shift
+        if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+            echo 'Example: bash api/tools/benchmark.sh --local-screen -- --output "$HOME/starscout-screen.json" --rates 25,75,200,500 --seconds 10'
+            echo 'Screen options after --: --output, --rates, --seconds, --trials, --p95-ms, --error-fraction'
+            exit 0
+        fi
+        # Optional wrapper arguments come before `--`; screen arguments follow it.
+        exec bash "$root/api/tools/integration.sh" screen --check-cleanup "$@"
+        ;;
     --fixture-check)
         shift
         # The integration wrapper clears access settings, verifies ownership
@@ -12,6 +22,10 @@ case "${1:-}" in
     --help|-h)
         cat <<'EOF'
 Usage:
+  benchmark.sh --local-screen -- --output "$HOME/starscout-screen.json"
+      Measure local latency, API process CPU/RSS and tested capacity.
+      Requires Docker Desktop or local Postgres 17, release Rust and both
+      Python references. Results are screening only, not a deployment gate.
   benchmark.sh --fixture-check [integration options]
       Compare Python, pooled Python and Rust against synthetic TLS fixtures.
       Requires psycopg-pool in backend/.venv and a built Rust test binary.

@@ -56,6 +56,51 @@ checkout timings and upstream/cache events without logging repository keys.
 
 ## Benchmark tooling
 
+### MacBook screening
+
+Run this from your own Mac account with Docker Desktop running. Install `uv`,
+`rustup`, and the Apple command-line build tools first. Use a clean checkout
+of `feat/rust-api`; keep the Mac on power and close CPU-heavy apps. From the
+repository root:
+
+```sh
+(cd backend && uv sync --locked)
+uv pip install --python backend/.venv/bin/python psycopg-pool==3.3.0
+(cd api && cargo build --release --locked)
+bash api/tools/benchmark.sh --local-screen -- --output "$HOME/starscout-screen.json"
+```
+
+Without Docker Desktop, install PostgreSQL 17 (`brew install postgresql@17`).
+Do not start a Homebrew service. The wrapper starts a new cluster, ignores
+any existing cluster, and removes its data directory on exit:
+
+```sh
+bash api/tools/benchmark.sh --local-screen \
+  --local-postgres "$(brew --prefix postgresql@17)/bin" -- \
+  --output "$HOME/starscout-screen.json"
+```
+
+The default schedule takes at least 12 minutes. It runs the checkout Python,
+pooled Python and release Rust processes in rotated order against disposable
+Postgres 17, and reports p50/p95/p99, API process CPU per success, sampled
+idle/loaded/peak RSS and the highest valid tested request rate within the
+declared budget. Each workload is read-only and must make zero upstream calls.
+You can change the grid and stage duration before a run, for example:
+
+```sh
+bash api/tools/benchmark.sh --local-screen -- \
+  --output "$HOME/starscout-screen-wide.json" --rates 25,100,300,650 --seconds 20
+```
+
+Send back the report JSON to compare valid matched loads. A missing higher
+valid failure means the capacity number is a lower bound. If the generator
+misses its dispatch thresholds, that load is inconclusive, not an API failure.
+This screen measures two warm local-DB workloads, not cold/fault/soak workloads
+or total API-plus-Postgres cost. The API, generator and Docker VM share the
+MacBook. These results cannot pass the production benchmark gate.
+
+### Official benchmark tooling
+
 The TLS comparator check is a correctness run, not a benchmark:
 
 ```sh
