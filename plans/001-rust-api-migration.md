@@ -2,7 +2,9 @@
 
 ## Status and goal
 
-- **Status:** TODO — proposed implementation plan, not an approved deployment.
+- **Status:** Candidate implemented; verification and rollout gates remain open.
+  See [local results and deployment handoff](rust-api-results.md). Phase 6 was
+  not run.
 - **Planned at:** `893adda`, 2026-10-19.
 - **Reviewed against:** `0fe2e95`, 2026-11-30.
 - **Priority / effort / risk:** P1 / L / medium.

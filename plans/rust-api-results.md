@@ -1,0 +1,133 @@
+# Rust API results and deployment handoff
+
+**Not ready for cutover.** No VPS access, production credential or data access,
+production service changes, image publication or deployment. Phase 6 remains
+unstarted. See the [baseline](rust-api-baseline.md) for verified checkout facts
+and the live checks that are still required.
+
+## Candidate and current evidence
+
+Branch: `feat/rust-api` (checkout base `9669a3d38f32263b322b97ae2ecaf2eb7bf18cb0`).
+Use the branch's reported handoff SHA, rather than a moving branch name, to
+build the candidate. No candidate image ID or digest was produced here.
+
+- **Implemented:** Rust serving code, static OpenAPI and docs, bounded pool,
+  limiter and refresh work, API-only Compose build, import profile, disposable
+  image rehearsal and CI checks. Python serving source, importer and schema
+  are unchanged; the importer test now verifies database ownership.
+- **Local baseline:** Python unit tests (19 passed), Ruff, fixed Python wire
+  capture/replay, and negative ownership checks plus the synthetic importer
+  regression passed. `cargo fmt --check`, Clippy and 18 Rust tests passed.
+  Rust passed the fixed HTTP parity and fault checks against Postgres 17.6
+  and a loopback stub. Fault checks covered overload, coalescing, a failed
+  cache write, database transport loss and recovery, validation during an
+  outage, and SIGTERM during an upstream lookup.
+- **Local comparator checks:** Python baseline, pooled Python and Rust
+  passed fixed response replay with a local TLS stub. These are synthetic
+  contract checks, not matched performance trials. Twelve offline generator
+  and report-checker tests passed.
+- **Local extension checks:** `pnpm compile` passed. Chrome for Testing
+  loaded a build from unchanged extension sources against the disposable
+  Rust API and a synthetic GitHub page. Analyzed and missing badges and
+  popovers passed. The installed Store build against live ingress is still
+  a cutover check.
+- **Image/rehearsal gate blocked:** Compose configuration parsed with the safe
+  env example. No Docker service was available to build or start the images,
+  check the final runtime user, or prove cutover/rollback container and volume
+  identities. The first `images --check-cleanup` attempt stopped before startup.
+- **Cleanup:** Disposable local Postgres and child services were stopped and
+  run directories removed after both successful and failed test runs.
+  Docker-side cleanup is not validated here.
+
+## Performance gate: blocked, no measurements
+
+The two Python references are the unchanged checkout server and one-worker
+pooled async Python. They are not verified substitutes for the deployed
+revision. The pooled comparator, TLS parity fixtures, fixed-arrival generator
+and fail-closed report checker are test tools. No performance measurement,
+capacity claim or earlier prototype result is included.
+
+Official collection still needs the agreed test budget and declaration, a
+disposable serving machine with Docker, a separate quiet generator host and a
+private API-only path. The wrapper also still needs matched-run orchestration,
+equivalent server-side same-key overlap instrumentation, fault/soak coordination
+and resource collection. Do not treat a passing fixture run as performance
+evidence. Confirm the deployed revision and proxy rules, then run the paired
+trials and pass the [report gate](../api/tools/benchmark-report.md) before
+scheduling cutover.
+
+## Prepare and rehearse away from the VPS
+
+On a disposable Docker host, use the documented package prerequisites and run:
+
+```sh
+(cd backend && uv sync --locked)
+(cd api && cargo build --locked)
+bash api/tools/integration.sh all --check-cleanup
+bash api/tools/integration.sh images --check-cleanup
+```
+
+The image rehearsal is meant to start the Python image, replace only the API
+with Rust, persist a synthetic cache row, restart and check the candidate, then
+replace only the API with Python. It verifies the running images and unchanged
+Postgres container, network and volume identity. Record actual results before
+proceeding.
+
+Once the exact candidate commit and target architecture `<os/arch>` are
+confirmed, build off-host. The following produces a local image for testing
+and export; do not publish it as part of implementation.
+
+```sh
+docker buildx build --platform '<os/arch>' --load \
+  -t 'starscout-api:<candidate-sha>' api
+docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' 'starscout-api:<candidate-sha>'
+docker image save -o '<candidate-archive.tar>' 'starscout-api:<candidate-sha>'
+```
+
+Supply the verified archive or a digest-pinned image to the deployment agent.
+The Python rollback tag must resolve to the **exact currently running Python
+image ID**. Do not rebuild a rollback image from source. Prepare a complete
+reviewed rollback Compose config with the pinned Python image, no API `build`
+entry, and the original effective Uvicorn command, healthcheck, port, networks,
+database configuration and runtime settings. Prepare the corresponding complete
+candidate config with its pinned image and verified proxy trust rules. The
+placeholders below represent those reviewed files, not unreviewed overrides.
+
+## Cutover and rollback commands (deployment agent only)
+
+Record the live project/file list, effective port and volumes, the existing
+API image, and the Postgres container, network and volume identities. Check the
+resolved image, command and healthcheck without logging secrets. Use original
+Compose file order if an environment needs more than one `-f` argument.
+
+Candidate:
+
+```sh
+docker compose -p '<project>' --project-directory '<dir>' --env-file '<env>' \
+  -f '<candidate-config>' up -d --no-deps --no-build --pull never api
+```
+
+Rollback:
+
+```sh
+docker compose -p '<project>' --project-directory '<dir>' --env-file '<env>' \
+  -f '<rollback-config>' up -d --no-deps --no-build --pull never api
+```
+
+In either direction, check the expected running image and original DB IDs:
+
+```sh
+docker inspect --format '{{.Image}}' '<api-container-id>'
+docker inspect --format '{{.Id}} {{range .Mounts}}{{.Name}} {{end}}' '<postgres-container-id>'
+docker volume inspect --format '{{.Name}} {{.CreatedAt}}' '<postgres-volume>'
+```
+
+Use the same project identity and network in both directions. Do not recreate
+Postgres, restore or re-import data, or remove volumes during API replacement.
+Ensure public ingress does not route `/ready`; use the in-container probe.
+Check health, internal readiness (Rust), analyzed and missing aggregate
+responses, malformed input, allowed-origin preflight, and the installed
+extension. Compare an analyzed response with known aggregates from the serving
+database, not historical counts in the docs. Roll back on readiness, contract,
+restart/OOM, or latency/error budget failures. Observe one normal traffic cycle
+before removing rollback artifacts.

@@ -12,7 +12,8 @@
   `--proxy-headers`, loopback API publication, and Postgres `17-alpine`.
   With no `FORWARDED_ALLOW_IPS` override, Uvicorn trusts `127.0.0.1`;
   this does not establish the ingress peer seen inside a container.
-- No Docker CLI or daemon socket on the implementation machine. A fresh
+- The implementation machine is Debian 12/x86-64 with two available CPUs
+  and no explicit cgroup CPU or memory quota. No Docker CLI or daemon socket. A fresh
   local Postgres 17.6 cluster can be used for correctness checks, not image
   checks or official performance results. No separate load-generator host.
 - For local checks the API must use synthetic database contents and a local
