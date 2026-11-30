@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    labels:
+      org.starscout.purpose: disposable-api-test
+    environment:
+      POSTGRES_PASSWORD: ${FIXTURE_PASSWORD:?}
+    ports:
+      - "127.0.0.1::5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  pgdata:
+    labels:
+      org.starscout.purpose: disposable-api-test
