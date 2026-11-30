@@ -2,8 +2,10 @@
 
 ## Overview
 
-The beta deployment runs the FastAPI backend, Postgres serving database, and optional
-MongoDB import-time service with Docker Compose on a VPS.
+The candidate uses the Rust API and Postgres. The `import` profile adds the
+unchanged Python importer and its MongoDB source. Do not use these instructions
+to replace an existing service until the [migration gates](../plans/rust-api-results.md)
+pass.
 
 ## Environment
 
@@ -21,19 +23,26 @@ Important variables:
 - `STARSCOUT_GITHUB_TOKEN` is optional but recommended to raise GitHub REST rate limits.
 - `STARSCOUT_CORS_ALLOW_ORIGIN_REGEX` should allow GitHub and the dev-loaded extension origins only.
 - `STARSCOUT_REPO_INTEGRITY_RATE_LIMIT_PER_MINUTE` controls public API abuse protection.
-- `STARSCOUT_LOG_LEVEL` controls Uvicorn logging verbosity.
+- `STARSCOUT_LOG_LEVEL` controls Rust log verbosity. Use `debug` for per-request,
+  pool checkout, upstream and cache-event timings.
+- `STARSCOUT_TRUSTED_PROXIES` defaults to empty. Set it to the verified ingress
+  peers/CIDRs only. Ingress must replace or append the observed client address
+  to `X-Forwarded-For`; the API walks trusted hops from right to left. It ignores
+  the header from untrusted direct peers. Verify ingress before cutover.
 
 ## Start Services
 
 ```sh
-docker compose --env-file .env -f infra/docker-compose.yml up -d postgres mongo api
+docker compose --env-file .env -f infra/docker-compose.yml up -d postgres api
 ```
 
 Check service health:
 
 ```sh
 docker compose --env-file .env -f infra/docker-compose.yml ps
-curl http://YOUR_HOST:8000/health
+curl http://127.0.0.1:8000/health
+docker compose --env-file .env -f infra/docker-compose.yml exec -T api \
+  /usr/local/bin/starscout-api readiness
 ```
 
 ## Restore And Import Dataset
@@ -72,20 +81,20 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d api
 
 ### Full Path: Restore Mongo And Run Importer
 
-Place `mongodb.zip` on the VPS repository root, then restore the importer-required
-collections:
+Start the import profile's database services. Place `mongodb.zip` on the VPS
+repository root, then restore the importer-required collections:
 
 ```sh
+docker compose --env-file .env -f infra/docker-compose.yml --profile import up -d postgres mongo
 unzip -o mongodb.zip "mongodb/fake_stars/low_activity_stars*" "mongodb/fake_stars/clustered_stars*"
 docker run --rm --network host -v "$PWD/mongodb:/dump" mongo:8-noble \
   mongorestore --gzip --drop --uri="mongodb://127.0.0.1:${MONGO_PORT:-27017}" /dump
 ```
 
-Run the importer inside the API container:
+Run the dedicated importer service:
 
 ```sh
-docker compose --env-file .env -f infra/docker-compose.yml run --rm api \
-  uv run --no-dev python -m starscout_api.importer.cli
+docker compose --env-file .env -f infra/docker-compose.yml --profile import run --rm importer
 ```
 
 The importer bootstraps the required Postgres tables before writing facts and
@@ -182,12 +191,12 @@ failure or VPS reboot unless intentionally stopped by an operator.
 
 ## Logging
 
-The backend logs to stdout/stderr through Uvicorn. The VPS/container runtime owns
-log rotation and retention; configure it to avoid long-lived per-user browsing
-history. The API does not require user identity or extension identifiers.
+The Rust API logs to stdout/stderr with route templates and capacity fields.
+The runtime owns log rotation and retention. The API does not require user
+identity or extension identifiers.
 
-Repository names are part of the API path, so API access logs and reverse-proxy
-logs contain public `owner/repo` identifiers. Keep retention short and avoid
+Repository names are part of the API path, so ingress access logs can contain
+public `owner/repo` identifiers. Keep retention short and avoid
 adding user identity or extension-specific IDs to logs.
 
 ## Extension Backend URL

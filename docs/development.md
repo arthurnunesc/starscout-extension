@@ -10,6 +10,7 @@ focus on what StarScout Extension is.
 - Node.js and pnpm
 - Python 3.12
 - `uv`
+- `rustup` for the Rust API toolchain pinned in `api/rust-toolchain.toml`
 
 On macOS, install `uv` with:
 
@@ -19,7 +20,7 @@ brew install uv
 
 ## Local Services
 
-Start the local services:
+Start the local serving services after importing or restoring the schema:
 
 ```sh
 docker compose --env-file .env.example -f infra/docker-compose.yml up -d
@@ -33,21 +34,21 @@ docker compose --env-file .env.example -f infra/docker-compose.yml ps
 
 ## Local Backend
 
-Restore the StarScout suspicious-star collections from `mongodb.zip`:
+Start the import-only database services and restore the StarScout collections
+from `mongodb.zip`:
 
 ```sh
+docker compose --env-file .env.example -f infra/docker-compose.yml --profile import up -d postgres mongo
 unzip -o mongodb.zip "mongodb/fake_stars/low_activity_stars*" "mongodb/fake_stars/clustered_stars*"
 docker run --rm --network host -v "$PWD/mongodb:/dump" mongo:8-noble \
   mongorestore --gzip --drop --uri="mongodb://127.0.0.1:27017" /dump
 ```
 
-Install backend dependencies, import data, and run the API:
+Run the importer, then start the API:
 
 ```sh
-cd backend
-uv sync --dev
-uv run python -m starscout_api.importer.cli
-uv run uvicorn starscout_api.main:app --reload
+docker compose --env-file .env.example -f infra/docker-compose.yml --profile import run --rm importer
+docker compose --env-file .env.example -f infra/docker-compose.yml up -d api
 ```
 
 Useful checks:
@@ -82,13 +83,14 @@ cd backend
 uv run python -m starscout_api.importer.cli
 ```
 
-For the Phase 2 Postgres integration test, export a database DSN and run only
-the integration test file:
+For Postgres integration, use the disposable test wrapper. It generates the
+database name and ownership marker; never pass a DSN for an existing database.
 
 ```sh
-export TEST_POSTGRES_DSN="postgresql://starscout:starscout_dev_password@localhost:5432/starscout"
-cd backend
-uv run pytest tests/integration/importer/test_postgres_import.py
+(cd backend && uv sync --locked)
+(cd api && cargo build --locked)
+bash api/tools/integration.sh all --check-cleanup
+bash api/tools/integration.sh images --check-cleanup
 ```
 
 See [deployment.md](deployment.md#verified-full-import-result) for full import
@@ -125,11 +127,11 @@ cp .env.deploy.example .env
 Start the Compose deployment on a VPS:
 
 ```sh
-docker compose --env-file .env -f infra/docker-compose.yml up -d postgres mongo api
+docker compose --env-file .env -f infra/docker-compose.yml up -d postgres api
 ```
 
 Deployment configuration includes Postgres, the optional MongoDB import-time service,
-the FastAPI container, public API rate limiting, cache headers, restricted CORS, and
+the Rust API container, public API rate limiting, cache headers, restricted CORS, and
 stdout/stderr logging.
 
 See [deployment.md](deployment.md) for secrets, import, restart, logging, and

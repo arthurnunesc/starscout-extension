@@ -10,8 +10,8 @@ if [[ ${1:-} != --isolated ]]; then
 fi
 shift
 mode=${1:-}
-[[ $mode =~ ^(reference|all|images|guard)$ ]] || {
-    echo "Usage: $0 {reference|all|images|guard} [--check-cleanup] [--capture] [--local-postgres BIN]" >&2
+[[ $mode =~ ^(reference|all|images|guard|comparators|extension)$ ]] || {
+    echo "Usage: $0 {reference|all|images|guard|comparators|extension} [--check-cleanup] [--capture] [--local-postgres BIN [--local-postgres-lib LIB]]" >&2
     exit 2
 }
 shift
@@ -32,7 +32,6 @@ if [[ -n $pgbin ]]; then
     "$pgbin/postgres" --version | grep -E '^postgres \(PostgreSQL\) 17\.'
 else
     command -v docker >/dev/null || { echo "Docker Compose is required" >&2; exit 2; }
-    docker compose version
 fi
 python="$root/backend/.venv/bin/python"
 [[ -x $python ]] || { echo "Run uv sync --locked in backend first" >&2; exit 2; }
@@ -42,6 +41,14 @@ run=$(mktemp -d "$base/starscout-api.XXXXXXXX")
 project="starscouttest$(basename "$run" | cut -d. -f2 | tr '[:upper:]' '[:lower:]')"
 cd "$run"
 touch empty.env
+if [[ -z $pgbin ]]; then
+    export DOCKER_CONFIG="$run/docker"
+    mkdir "$DOCKER_CONFIG"
+    export DOCKER_HOST=unix:///var/run/docker.sock
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -S $XDG_RUNTIME_DIR/docker.sock ]]; then
+        DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+    fi
+fi
 compose=(docker compose -p "$project" --project-directory "$run" --env-file "$run/empty.env"
          -f "$root/infra/docker-compose.test.yml")
 db_id=
@@ -67,7 +74,27 @@ cleanup() {
         $check && [[ -e $run/pg/postmaster.pid ]] && failed=1
     elif $started; then
         # Project is random and was empty before startup, even after a partial failure.
-        "${compose[@]}" down --volumes --remove-orphans || failed=1
+        teardown=("${compose[@]}")
+        if [[ $mode == images && -f $run/candidate.json ]]; then
+            teardown+=(-f "$run/candidate.json")
+        fi
+        "${teardown[@]}" down --volumes --remove-orphans || failed=1
+        if [[ $mode == images ]]; then
+            local image importer_check info
+            importer_check="$project-importer-check"
+            if info=$(docker inspect -f '{{.Id}} {{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "org.starscout.purpose"}}' "$importer_check" 2>/dev/null); then
+                if [[ $info =~ ^([0-9a-f]{64})\ $project\ disposable-api-test$ ]]; then
+                    docker rm -f "${BASH_REMATCH[1]}" || failed=1
+                else
+                    failed=1
+                fi
+            fi
+            for image in "starscout-test-rust:$project" "starscout-test-python:$project"; do
+                if docker image inspect "$image" >/dev/null 2>&1; then
+                    docker image rm "$image" || failed=1
+                fi
+            done
+        fi
         if $check; then
             ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project") || failed=1
             volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project") || failed=1
@@ -102,8 +129,19 @@ if [[ -n $pgbin ]]; then
     "$pgbin/pg_ctl" -D "$run/pg" -l "$run/postgres.log" \
         -o "-h 127.0.0.1 -k $run -p $port" -w start
 else
-    [[ -z $(docker ps -aq --filter "label=com.docker.compose.project=$project") ]]
-    [[ -z $(docker volume ls -q --filter "label=com.docker.compose.project=$project") ]]
+    docker compose version
+    existing=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+    [[ -z $existing ]]
+    existing=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
+    [[ -z $existing ]]
+    if [[ $mode == images ]]; then
+        for image in "starscout-test-rust:$project" "starscout-test-python:$project"; do
+            if docker image inspect "$image" >/dev/null 2>&1; then
+                echo "Refusing to reuse image tag $image" >&2
+                exit 2
+            fi
+        done
+    fi
     started=true
     "${compose[@]}" up -d --wait postgres
     db_id=$(docker inspect -f '{{.Id}}' $("${compose[@]}" ps -q postgres))
@@ -133,5 +171,7 @@ case "$mode" in
     guard) ;;
     reference) run_child "$python" "$root/api/tools/verify.py" reference "${capture[@]}" ;;
     all) run_child "$python" "$root/api/tools/verify.py" all --rust "$root/api/target/debug/starscout-api" ;;
+    comparators) run_child "$python" "$root/api/tools/verify.py" comparators --rust "$root/api/target/debug/starscout-api" ;;
+    extension) run_child "$python" "$root/api/tools/extension_check.py" "$root/api/target/debug/starscout-api" ;;
     images) run_child "$python" "$root/api/tools/images.py" "$project" "$db_id" "$volume" ;;
 esac

@@ -1,6 +1,8 @@
-# StarScout API
+# StarScout Python importer and API reference
 
-FastAPI backend for the StarScout-based GitHub star integrity extension.
+This package owns the importer and Postgres schema. The FastAPI server remains
+available as a contract reference and rollback build; the new serving candidate
+is in [`../api`](../api/README.md).
 
 ## Local Development
 
@@ -30,13 +32,17 @@ not expose suspected actor identities.
 Tests:
 
 ```sh
-uv run pytest
+env -u TEST_POSTGRES_DSN uv run python -m pytest -m 'not integration'
 ```
 
-Phase 2 importer skeleton:
+Import from a restored MongoDB dataset:
 
 ```sh
 uv run python -m starscout_api.importer.cli
 ```
 
 The importer expects a restored StarScout MongoDB dataset and a reachable Postgres database. See the root docs for environment variables and local service setup.
+
+Use `bash api/tools/integration.sh guard --check-cleanup` from the repository root
+to test the importer against an owned, disposable database. Do not point the
+integration test at a development or serving database.
