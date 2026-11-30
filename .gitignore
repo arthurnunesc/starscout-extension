@@ -4,6 +4,9 @@ backend/.pytest_cache/
 backend/.ruff_cache/
 backend/__pycache__/
 backend/**/*.pyc
+api/**/*.pyc
+api/target/
+api/benchmark-results/
 
 # Node / WXT
 extension/node_modules/
