@@ -40,7 +40,9 @@ jobs:
       - name: Validate serving Compose configuration
         run: docker compose --env-file .env.deploy.example -f infra/docker-compose.yml config --quiet
       - name: Synthetic database and API checks
-        run: bash api/tools/integration.sh all --check-cleanup
+        run: |
+          bash api/tools/integration.sh all --check-cleanup
+          bash api/tools/integration.sh usage --check-cleanup
       - name: Benchmark fixture and report checks
         run: |
           uv pip install --python backend/.venv/bin/python psycopg-pool==3.3.0

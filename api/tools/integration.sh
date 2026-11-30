@@ -10,8 +10,8 @@ if [[ ${1:-} != --isolated ]]; then
 fi
 shift
 mode=${1:-}
-[[ $mode =~ ^(reference|all|images|guard|comparators|extension)$ ]] || {
-    echo "Usage: $0 {reference|all|images|guard|comparators|extension} [--check-cleanup] [--capture] [--local-postgres BIN [--local-postgres-lib LIB]]" >&2
+[[ $mode =~ ^(reference|all|images|guard|comparators|extension|usage)$ ]] || {
+    echo "Usage: $0 {reference|all|images|guard|comparators|extension|usage} [--check-cleanup] [--capture] [--local-postgres BIN [--local-postgres-lib LIB]]" >&2
     exit 2
 }
 shift
@@ -173,5 +173,6 @@ case "$mode" in
     all) run_child "$python" "$root/api/tools/verify.py" all --rust "$root/api/target/debug/starscout-api" ;;
     comparators) run_child "$python" "$root/api/tools/verify.py" comparators --rust "$root/api/target/debug/starscout-api" ;;
     extension) run_child "$python" "$root/api/tools/extension_check.py" "$root/api/target/debug/starscout-api" ;;
+    usage) run_child "$python" "$root/api/tools/usage_check.py" "$root/api/target/debug/starscout-api" ;;
     images) run_child "$python" "$root/api/tools/images.py" "$project" "$db_id" "$volume" ;;
 esac

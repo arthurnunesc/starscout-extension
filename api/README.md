@@ -14,6 +14,7 @@ the private loopback `/ready` endpoint.
 (cd api && cargo test --locked && cargo build --locked)
 bash api/tools/integration.sh reference --check-cleanup
 bash api/tools/integration.sh all --check-cleanup
+bash api/tools/integration.sh usage --check-cleanup
 bash api/tools/integration.sh images --check-cleanup
 ```
 
@@ -23,6 +24,11 @@ fresh local Postgres cluster. Neither path uses an existing DSN or `.env` file.
 The optional `extension` mode also needs `pnpm`, `openssl`, and `agent-browser`
 with Chrome for Testing. It loads the unchanged extension sources configured
 for the disposable API and a synthetic GitHub page.
+
+The `usage` mode replays extension-like requests against the checkout Python
+baseline and Rust with the same seed and local TLS GitHub stub. It compares
+responses, cache behavior, same-repo burst coalescing, and the default rate
+limit. It is not a capacity or performance benchmark.
 
 ## Configuration
 

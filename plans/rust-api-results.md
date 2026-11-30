@@ -41,6 +41,33 @@ build the candidate. No candidate image ID or digest was produced here.
 
 ## Performance gate: blocked, no measurements
 
+### Extension-like mock traffic
+
+Three identical correctness runs used a fresh disposable Postgres 17.6 cluster
+per run and a local TLS GitHub stub. Each server started from the same fixture
+state. The traffic includes repeat visits, missing aggregates, stale cache,
+GitHub 404/429/500 fallbacks, malformed input, a six-request burst to one cold
+repository with a 500 ms upstream delay, and one request above the default
+client quota. These are synthetic scenarios, not observed traffic proportions.
+
+| Per run | Checkout Python | Rust |
+|---|---:|---:|
+| Integrity responses: 200 / 422 / 429 | 59 / 1 / 1 | 59 / 1 / 1 |
+| Health response after rate limit | 200 | 200 |
+| GitHub calls for the six overlapping cold requests | 6 | 1 |
+| GitHub calls across the replay | 10 | 5 |
+| Expected cache rows written or refreshed | 2 | 2 |
+
+Expected response bodies matched. Rust also returned allowed-origin CORS on
+the 429, as planned. Cleanup passed all three runs. Reproduce with
+`bash api/tools/integration.sh usage --check-cleanup`; the wrapper also
+supports a fresh local Postgres 17 cluster via `--local-postgres`.
+
+The mock results support compatibility and reduced duplicate GitHub calls.
+They do not establish latency, CPU, memory, or production capacity gains.
+
+### Official validation
+
 The two Python references are the unchanged checkout server and one-worker
 pooled async Python. They are not verified substitutes for the deployed
 revision. The pooled comparator, TLS parity fixtures, fixed-arrival generator
