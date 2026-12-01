@@ -10,7 +10,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    body::Body,
+    body::{Body, HttpBody},
     extract::{ConnectInfo, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
     response::{Html, IntoResponse, Response},
@@ -153,6 +153,10 @@ enum Route<'a> {
 }
 
 impl Route<'_> {
+    fn supports_head(&self) -> bool {
+        matches!(self, Self::Openapi | Self::Docs | Self::OAuth | Self::Redoc)
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Health => "/health",
@@ -235,6 +239,12 @@ async fn dispatch(State(App(app)): State<App>, req: Request) -> Response {
         response
     };
     if req.method == Method::HEAD {
+        if let Some(length) = response.body().size_hint().exact() {
+            response
+                .headers_mut()
+                .entry(header::CONTENT_LENGTH)
+                .or_insert(length.into());
+        }
         *response.body_mut() = Body::empty();
     }
     response
@@ -367,11 +377,13 @@ async fn serve(
         }
         return error(StatusCode::NOT_FOUND, "Not Found");
     };
-    if !get {
+    let supports_head = matched.supports_head();
+    if !(get || supports_head && req.method == Method::HEAD) {
         let mut response = error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed");
+        let allow = if supports_head { "HEAD, GET" } else { "GET" };
         response
             .headers_mut()
-            .insert(header::ALLOW, HeaderValue::from_static("GET"));
+            .insert(header::ALLOW, HeaderValue::from_static(allow));
         return response;
     }
     match matched {

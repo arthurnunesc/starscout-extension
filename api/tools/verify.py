@@ -256,6 +256,51 @@ def wire(response, port):
     return {"status": response.status_code, "headers": headers, "body": body}
 
 
+def check_docs_methods(client, enabled):
+    for path in (
+        "/openapi.json",
+        "/docs",
+        "/redoc",
+        "/docs/oauth2-redirect",
+        "/health",
+    ):
+        visible = path in ("/openapi.json", "/health") or enabled
+        head_supported = visible and path != "/health"
+        original = client.get(path)
+        assert original.status_code == (200 if visible else 404), (path, enabled)
+        head = client.head(path)
+        assert not head.content, path
+        assert head.status_code == (
+            200 if head_supported else 405 if visible else 404
+        ), (path, enabled)
+        if head_supported:
+            for name in ("content-type", "content-length"):
+                assert head.headers[name] == original.headers[name], (
+                    path,
+                    name,
+                    enabled,
+                )
+        for response in (head, client.options(path), client.post(path)):
+            if response is not head:
+                assert response.status_code == (405 if visible else 404), (
+                    path,
+                    enabled,
+                )
+            if response.status_code == 405:
+                # Starlette's Allow token order can vary with its process hash seed.
+                allowed = {
+                    method.strip() for method in response.headers["Allow"].split(",")
+                }
+                assert allowed == ({"GET", "HEAD"} if head_supported else {"GET"}), (
+                    path,
+                    enabled,
+                )
+                if response is not head:
+                    assert response.json() == {"detail": "Method Not Allowed"}, path
+            else:
+                assert "Allow" not in response.headers, path
+
+
 def run(binary=None, reference="reference.py", tls=None):
     seed()
     stub = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
@@ -302,6 +347,7 @@ def run(binary=None, reference="reference.py", tls=None):
                 timeout=15,
             ) as client,
         ):
+            check_docs_methods(client, enabled=True)
             for name, method, path, headers in CASES:
                 before = len(stub.calls)
                 response = client.request(method, path, headers=headers)
@@ -342,6 +388,7 @@ def run(binary=None, reference="reference.py", tls=None):
                 base_url=f"http://127.0.0.1:{port}", trust_env=False
             ) as client,
         ):
+            check_docs_methods(client, enabled=False)
             for path in ("docs", "redoc", "openapi.json"):
                 result["disabled_" + path] = wire(client.get("/" + path), port)
     finally:
