@@ -33,7 +33,7 @@ type StarIntegrityResponse = {
 };
 
 type BadgePlacement =
-  | { mode: 'desktop-border-grid'; starStat: HTMLElement }
+  | { mode: 'desktop-border-grid' | 'desktop-react-sidebar'; starStat: HTMLElement }
   | { mode: 'mobile-responsive-meta'; container: HTMLElement; repo: GitHubRepo };
 
 type RepositoryVisibility = 'public' | 'private' | 'unknown';
@@ -76,11 +76,13 @@ async function refreshBadge() {
     return;
   }
 
-  const badge = insertBadge(placement, 'StarScout checking', null);
+  // The React sidebar puts the label directly after the icon's margin.
+  const spaceAfterIcon = placement.mode !== 'desktop-react-sidebar';
+  const badge = insertBadge(placement, 'StarScout checking', null, spaceAfterIcon);
 
   try {
     const result = await fetchStarIntegrity(repo);
-    updateBadgeText(badge, result);
+    updateBadgeText(badge, result, spaceAfterIcon);
     badge.title = 'StarScout suspected non-legit stars';
 
     installPopoverInteractions(badge, result);
@@ -164,12 +166,7 @@ function findBadgePlacement(repo: GitHubRepo): BadgePlacement | null {
     return { mode: 'desktop-border-grid', starStat: borderGridStarStat };
   }
 
-  const sidebarStarStat = findSidebarStarStat(repo);
-  if (sidebarStarStat) {
-    return { mode: 'desktop-border-grid', starStat: sidebarStarStat };
-  }
-
-  return null;
+  return findSidebarBadgePlacement(repo);
 }
 
 function findResponsiveMetaContainer(): HTMLElement | null {
@@ -192,7 +189,7 @@ function findBorderGridStarStat(repo: GitHubRepo): HTMLElement | null {
   return null;
 }
 
-function findSidebarStarStat(repo: GitHubRepo): HTMLElement | null {
+function findSidebarBadgePlacement(repo: GitHubRepo): BadgePlacement | null {
   const links = document.querySelectorAll<HTMLElement>(
     `a[href="/${repo.owner}/${repo.repo}/stargazers"]`,
   );
@@ -200,7 +197,7 @@ function findSidebarStarStat(repo: GitHubRepo): HTMLElement | null {
   for (const link of links) {
     const stat = link.closest<HTMLElement>('.mt-2');
     if (stat && !stat.closest('#repository-details-container')) {
-      return stat;
+      return { mode: 'desktop-border-grid', starStat: stat };
     }
   }
 
@@ -212,7 +209,7 @@ function findSidebarStarStat(repo: GitHubRepo): HTMLElement | null {
   for (const icon of starIcons) {
     const stat = icon.closest<HTMLElement>('.mt-2');
     if (stat && stat.querySelector('strong') && isVisible(stat)) {
-      return stat;
+      return { mode: 'desktop-react-sidebar', starStat: stat };
     }
   }
 
@@ -231,12 +228,17 @@ function percentColor(percent: number | null): string {
   return 'color:var(--color-fg-danger, #cf222e)';
 }
 
-function insertBadge(placement: BadgePlacement, text: string, percent: number | null): HTMLElement {
-  if (placement.mode === 'desktop-border-grid') {
+function insertBadge(
+  placement: BadgePlacement,
+  text: string,
+  percent: number | null,
+  spaceAfterIcon: boolean,
+): HTMLElement {
+  if (placement.mode !== 'mobile-responsive-meta') {
     const container = document.createElement('div');
     container.id = BADGE_ID;
     container.className = 'mt-2';
-    const badge = createDesktopBadge(text, percent);
+    const badge = createDesktopBadge(text, percent, spaceAfterIcon);
     container.append(badge);
     placement.starStat.insertAdjacentElement('afterend', container);
     return badge;
@@ -253,7 +255,7 @@ function insertBadge(placement: BadgePlacement, text: string, percent: number | 
   badge.innerHTML = `<svg aria-hidden="true" height="16" viewBox="0 0 16 16" version="1.1" width="16" data-view-component="true" class="octicon octicon-search mr-1 tmp-mr-1">
     <path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"></path>
   </svg>`;
-  badge.append(' ');
+  if (spaceAfterIcon) badge.append(' ');
 
   // Split text into bold part and rest
   const match = text.match(/^(.+?)\s+-\s+(.+)$/);
@@ -280,7 +282,11 @@ function insertBadge(placement: BadgePlacement, text: string, percent: number | 
   return badge;
 }
 
-function createDesktopBadge(text: string, percent: number | null): HTMLAnchorElement {
+function createDesktopBadge(
+  text: string,
+  percent: number | null,
+  spaceAfterIcon: boolean,
+): HTMLAnchorElement {
   const badge = document.createElement('a');
   badge.setAttribute('data-view-component', 'true');
   badge.className = 'Link Link--muted';
@@ -290,7 +296,7 @@ function createDesktopBadge(text: string, percent: number | null): HTMLAnchorEle
   badge.innerHTML = `<svg aria-hidden="true" height="16" viewBox="0 0 16 16" version="1.1" width="16" data-view-component="true" class="octicon octicon-search mr-2 tmp-mr-2">
     <path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"></path>
   </svg>`;
-  badge.append(' ');
+  if (spaceAfterIcon) badge.append(' ');
 
   // Split text into bold part and rest
   const match = text.match(/^(.+?)\s+-\s+(.+)$/);
@@ -361,11 +367,18 @@ function formatBadgeText(result: StarIntegrityResponse): string {
   return `${result.suspectedNonLegitPercent}% suspected - StarScout`;
 }
 
-function updateBadgeText(badge: HTMLElement, result: StarIntegrityResponse): void {
+function updateBadgeText(
+  badge: HTMLElement,
+  result: StarIntegrityResponse,
+  spaceAfterIcon: boolean,
+): void {
   const text = formatBadgeText(result);
   const svg = badge.querySelector('svg');
   badge.innerHTML = '';
-  if (svg) badge.append(svg, ' ');
+  if (svg) {
+    badge.append(svg);
+    if (spaceAfterIcon) badge.append(' ');
+  }
 
   const percent = result.suspectedNonLegitPercent;
   const match = text.match(/^(.+?)\s+-\s+(.+)$/);
