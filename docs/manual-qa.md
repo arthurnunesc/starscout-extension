@@ -46,6 +46,8 @@ Store updates:
    - [x] Verify the badge and popover do not navigate away when clicked
    - [x] Verify popover attribution and dataset cutoff are present
    - [x] Verify the badge appears on GitHub's React sidebar, where the star count is not a link
+   - [ ] On the React sidebar, verify the StarScout label lines up with the native Stars count
+     while checking and after the result appears
    - [x] Verify exactly one visible badge appears when the page contains hidden and visible sidebar copies
    - [ ] Verify the legacy sidebar and narrow-screen repository details still show the badge
 
