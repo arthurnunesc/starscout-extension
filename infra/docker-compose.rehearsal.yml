@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: ${FIXTURE_POSTGRES_IMAGE:?}
+    pull_policy: never
+    cpus: 0.25
+    mem_limit: 192m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "1"
+networks:
+  default:
+    internal: true

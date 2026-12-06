@@ -41,8 +41,13 @@ def main():
         "-f",
         str(ROOT / "infra/docker-compose.test.yml"),
     ]
-    rust_image = f"starscout-test-rust:{project}"
-    python_image = f"starscout-test-python:{project}"
+    prebuilt = "FIXTURE_RUST_IMAGE" in os.environ
+    rust_image = os.environ.get("FIXTURE_RUST_IMAGE", f"starscout-test-rust:{project}")
+    python_image = os.environ.get(
+        "FIXTURE_PYTHON_IMAGE", f"starscout-test-python:{project}"
+    )
+    if prebuilt:
+        base += ["-f", str(ROOT / "infra/docker-compose.rehearsal.yml")]
     candidate = run / "candidate.json"
     rollback = run / "rollback.json"
     db_volume_created = None
@@ -111,6 +116,27 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
         "ports": ["127.0.0.1::8000"],
         "labels": {"org.starscout.purpose": "disposable-api-test"},
     }
+    api_limits = {}
+    stub_limits = {}
+    if prebuilt:
+        log_limits = {
+            "driver": "json-file",
+            "options": {"max-size": "2m", "max-file": "1"},
+        }
+        api_limits = {
+            "cpus": 0.25,
+            "mem_limit": "128m",
+            "pids_limit": 64,
+            "logging": log_limits,
+            "pull_policy": "never",
+        }
+        stub_limits = {
+            "cpus": 0.10,
+            "mem_limit": "48m",
+            "pids_limit": 32,
+            "logging": log_limits,
+            "pull_policy": "never",
+        }
     python_cmd = [
         "uv",
         "run",
@@ -139,6 +165,7 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
         "network_mode": "service:api",
         "command": ["python", "-c", stub_code],
         "labels": {"org.starscout.purpose": "disposable-api-test"},
+        **stub_limits,
     }
     for path, image, cmd, health in (
         (candidate, rust_image, rust_cmd, rust_health),
@@ -159,6 +186,7 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
                 | {
                     "image": image,
                     "environment": api_env,
+                    **api_limits,
                     "command": cmd,
                     "healthcheck": {
                         "test": health,
@@ -189,6 +217,16 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
     def api_id(path):
         return compose(path, "ps", "-q", "api", capture=True).strip()
 
+    def validate_limits(container, cpu, memory, pids):
+        if prebuilt:
+            host = container["HostConfig"]
+            if (host["NanoCpus"], host["Memory"], host["PidsLimit"]) != (
+                cpu,
+                memory * 2**20,
+                pids,
+            ):
+                raise RuntimeError("Rehearsal service resource limits did not match")
+
     def smoke(path, repo="cold"):
         binding = compose(path, "port", "api", "8000", capture=True).strip()
         if not re.fullmatch(r"127\.0\.0\.1:\d+", binding):
@@ -201,6 +239,33 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
                 response.raise_for_status()
                 if endpoint != "/health" and response.json().get("currentStars") != 100:
                     raise RuntimeError("unexpected synthetic repository response")
+            missing = client.get("/repos/Owner/missing/star-integrity")
+            if (
+                missing.status_code != 200
+                or missing.json().get("analyzed") is not False
+            ):
+                raise RuntimeError("unexpected missing repository response")
+            if path == candidate:
+                invalid = client.get("/repos/bad%20owner/repo/star-integrity")
+                preflight = client.options(
+                    "/repos/Owner/cold/star-integrity",
+                    headers={
+                        "Origin": "https://github.com",
+                        "Access-Control-Request-Method": "GET",
+                    },
+                )
+                docs = client.head("/openapi.json")
+                if (
+                    invalid.status_code != 422
+                    or preflight.status_code != 200
+                    or preflight.headers.get("Access-Control-Allow-Origin")
+                    != "https://github.com"
+                    or docs.status_code != 200
+                    or docs.content
+                ):
+                    raise RuntimeError(
+                        "candidate validation, preflight or documentation probe failed"
+                    )
 
     def replace(path, image):
         identity()
@@ -209,7 +274,12 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
         actual = inspect("container", api_id(path))
         if actual["Image"] != expected:
             raise RuntimeError("running API image ID mismatch")
-        if not set(db_networks) <= set(actual["NetworkSettings"]["Networks"]):
+        validate_limits(actual, 250000000, 128, 64)
+        networks = {
+            name: network["NetworkID"]
+            for name, network in actual["NetworkSettings"]["Networks"].items()
+        }
+        if networks != db_networks:
             raise RuntimeError("API no longer shares the original database network")
         print(
             f"Running {image}: container={actual['Id']} image={actual['Image']}",
@@ -234,31 +304,33 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     try:
-        command("docker", "build", "-t", rust_image, str(ROOT / "api"))
-        command("docker", "build", "-t", python_image, str(ROOT / "backend"))
+        if not prebuilt:
+            command("docker", "build", "-t", rust_image, str(ROOT / "api"))
+            command("docker", "build", "-t", python_image, str(ROOT / "backend"))
         validate_config(candidate, rust_image, rust_cmd, rust_health)
         validate_config(rollback, python_image, python_cmd, python_health)
         # The importer does not parse arguments. `--help` would run an import.
-        command(
-            "docker",
-            "run",
-            "--rm",
-            "--network",
-            "none",
-            "--name",
-            f"{project}-importer-check",
-            "--label",
-            f"com.docker.compose.project={project}",
-            "--label",
-            "org.starscout.purpose=disposable-api-test",
-            python_image,
-            "uv",
-            "run",
-            "--no-dev",
-            "python",
-            "-c",
-            "import starscout_api.importer.cli; print('importer available')",
-        )
+        if not prebuilt:
+            command(
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--name",
+                f"{project}-importer-check",
+                "--label",
+                f"com.docker.compose.project={project}",
+                "--label",
+                "org.starscout.purpose=disposable-api-test",
+                python_image,
+                "uv",
+                "run",
+                "--no-dev",
+                "python",
+                "-c",
+                "import starscout_api.importer.cli; print('importer available')",
+            )
         identity()
         seed()
         replace(rollback, python_image)
@@ -268,6 +340,7 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
             candidate, "up", "-d", "--no-deps", "--no-build", "--pull", "never", "stub"
         )
         stub_id = compose(candidate, "ps", "-q", "stub", capture=True).strip()
+        validate_limits(inspect("container", stub_id), 100000000, 48, 32)
         for _ in range(30):
             ready = subprocess.run(
                 (
@@ -329,7 +402,7 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
         # before removing unique image tags; wrapper still tears down the project.
         cleanup_errors = []
         operations = [(*base, "-f", str(candidate), "rm", "-s", "-f", "api", "stub")]
-        for image in (rust_image, python_image):
+        for image in () if prebuilt else (rust_image, python_image):
             if (
                 subprocess.run(
                     ("docker", "image", "inspect", image),

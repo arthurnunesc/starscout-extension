@@ -100,6 +100,56 @@ replace only the API with Python. It verifies the running images and unchanged
 Postgres container, network and volume identity. Record actual results before
 proceeding.
 
+### Prebuilt rehearsal on a shared host
+
+The bounded prebuilt mode is prepared for an isolated Docker trial. It does
+not load archives, build, pull, tag, or delete preloaded images. First test it
+on a disposable Linux Docker host; static checks do not prove that the local
+daemon accepts the image references or that its loopback forwarding reaches
+containers on the internal network.
+
+On the build host, build the release and Python **checkout baseline** images
+for the confirmed Linux architecture. Include Postgres 17 Alpine for these
+fixtures. Save the images in an archive and record its SHA-256, byte size,
+source revisions, and the three full image IDs. Use distinct rehearsal tags
+that cannot overwrite any installed tag. On the rehearsal host, an authorized
+operator verifies the archive checksum and available unpacking space before
+loading it. Use the already populated, synthetic-test Python environment
+required by `integration.sh`. Keep the archive and all input paths outside
+the production project.
+
+```sh
+bash api/tools/integration.sh images --prebuilt \
+  '<rust-image-id>' '<python-test-image-id>' '<postgres-test-image-id>' \
+  --preflight --check-cleanup
+
+# Only after reviewing headroom and authorizing the disposable run:
+bash api/tools/integration.sh images --prebuilt \
+  '<rust-image-id>' '<python-test-image-id>' '<postgres-test-image-id>' \
+  --check-cleanup
+```
+
+The preflight checks local image IDs, native platform, and the disposable
+Postgres Compose config without starting containers. During rehearsal the
+wrapper uses its own project and generated credentials, an internal network,
+and dynamically assigned loopback ports for the local API and DB probes. The
+GitHub stub has no published port. Container limits are 0.25 CPU / 192 MiB
+for Postgres, 0.25 CPU / 128 MiB for either API, and 0.10 CPU / 48 MiB for
+the stub (368 MiB combined configured memory, excluding all host overhead).
+The wrapper verifies the applied CPU, memory, and PID limits. It checks
+container, network and disposable volume cleanup, leaving preloaded images
+in place for the operator to retain or remove by their rehearsal-only tags.
+
+For any shared-host run, review free RAM, current swap activity, CPU and disk
+headroom before loading images. Set a deadline and agree on live health,
+latency, error, restart and resource stop thresholds. Use a separate observer
+with authority to interrupt the rehearsal; the script does not monitor the
+live stack. Do not waive isolation if the internal network cannot support the
+loopback probes. Status-only access cannot load images or start a rehearsal.
+Do not broaden that access to use this script; a separately authorized
+operator must run it. A Python checkout rehearsal is not evidence that the
+exact live rollback image or the effective live configuration was preserved.
+
 Once the exact candidate commit and target architecture `<os/arch>` are
 confirmed, build off-host. The following produces a local image for testing
 and export; do not publish it as part of implementation.

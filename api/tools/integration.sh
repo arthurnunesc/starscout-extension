@@ -19,9 +19,25 @@ check=false
 capture=()
 pgbin=
 extra=()
+prebuilt=false
+preflight=false
+usage='images --prebuilt <rust-image-id> <python-image-id> <postgres-image-id> [--preflight] --check-cleanup'
 while (($#)); do
     case "$1" in
         --check-cleanup) check=true; shift ;;
+        --prebuilt)
+            if [[ $mode != images || $# -lt 4 || $prebuilt == true ]]; then
+                echo "Usage: $0 $usage" >&2
+                exit 2
+            fi
+            for image in "$2" "$3" "$4"; do
+                [[ $image =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Expected full local image IDs" >&2; exit 2; }
+            done
+            [[ $2 != "$3" && $2 != "$4" && $3 != "$4" ]] || { echo "Expected three distinct image IDs" >&2; exit 2; }
+            export FIXTURE_RUST_IMAGE="$2" FIXTURE_PYTHON_IMAGE="$3" FIXTURE_POSTGRES_IMAGE="$4"
+            prebuilt=true
+            shift 4 ;;
+        --preflight) preflight=true; shift ;;
         --capture) [[ $mode == reference ]]; capture=(--capture); shift ;;
         --local-postgres) pgbin=$(realpath "$2"); shift 2 ;;
         --local-postgres-lib) export LD_LIBRARY_PATH; LD_LIBRARY_PATH=$(realpath "$2"); shift 2 ;;
@@ -29,6 +45,11 @@ while (($#)); do
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
+if $preflight && ! $prebuilt; then
+    echo "Usage: $0 $usage" >&2
+    exit 2
+fi
+if $prebuilt; then check=true; fi
 if [[ -n $pgbin ]]; then
     [[ $mode != images ]] || { echo "Image checks require Docker Compose" >&2; exit 2; }
     "$pgbin/postgres" --version | grep -E '^postgres \(PostgreSQL\) 17\.'
@@ -63,12 +84,13 @@ if [[ -z $pgbin ]]; then
 fi
 compose=(docker compose -p "$project" --project-directory "$run" --env-file "$run/empty.env"
          -f "$root/infra/docker-compose.test.yml")
+if $prebuilt; then compose+=(-f "$root/infra/docker-compose.rehearsal.yml"); fi
 db_id=
 volume=
 child=
 started=false
 cleanup() {
-    local status=$? failed=0 ids volumes
+    local status=$? failed=0 ids volumes networks
     trap - EXIT
     trap '' INT TERM
     if [[ -n $child ]]; then
@@ -103,16 +125,19 @@ cleanup() {
                     failed=1
                 fi
             fi
-            for image in "starscout-test-rust:$project" "starscout-test-python:$project"; do
-                if docker image inspect "$image" >/dev/null 2>&1; then
-                    docker image rm "$image" || failed=1
-                fi
-            done
+            if ! $prebuilt; then
+                for image in "starscout-test-rust:$project" "starscout-test-python:$project"; do
+                    if docker image inspect "$image" >/dev/null 2>&1; then
+                        docker image rm "$image" || failed=1
+                    fi
+                done
+            fi
         fi
         if $check; then
             ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project") || failed=1
             volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project") || failed=1
-            [[ -z $ids && -z $volumes ]] || failed=1
+            networks=$(docker network ls -q --filter "label=com.docker.compose.project=$project") || failed=1
+            [[ -z $ids && -z $volumes && -z $networks ]] || failed=1
         fi
     fi
     if ((failed)); then
@@ -144,9 +169,24 @@ if [[ -n $pgbin ]]; then
         -o "-h 127.0.0.1 -k $run -p $port" -w start
 else
     docker compose version
+    if $prebuilt; then
+        server_platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
+        for image in "$FIXTURE_RUST_IMAGE" "$FIXTURE_PYTHON_IMAGE" "$FIXTURE_POSTGRES_IMAGE"; do
+            actual=$(docker image inspect -f '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")
+            [[ $actual == "$image $server_platform" ]] || { echo "Image ID or platform mismatch: $actual" >&2; exit 2; }
+            echo "Verified local image: $actual"
+        done
+        "${compose[@]}" config --quiet
+        if $preflight; then
+            echo "Image/platform and Postgres Compose preflight passed. No containers started."
+            exit 0
+        fi
+    fi
     existing=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
     [[ -z $existing ]]
     existing=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
+    [[ -z $existing ]]
+    existing=$(docker network ls -q --filter "label=com.docker.compose.project=$project")
     [[ -z $existing ]]
     if [[ $mode == images ]]; then
         for image in "starscout-test-rust:$project" "starscout-test-python:$project"; do
@@ -157,7 +197,17 @@ else
         done
     fi
     started=true
-    "${compose[@]}" up -d --wait postgres
+    if $prebuilt; then
+        "${compose[@]}" up -d --wait --no-build --pull never postgres
+        db_id=$("${compose[@]}" ps -q postgres)
+        actual=$(docker inspect -f '{{.Image}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$db_id")
+        [[ $actual == "$FIXTURE_POSTGRES_IMAGE 250000000 201326592 64" ]] || {
+            echo "Disposable Postgres image or limits did not match" >&2; exit 2;
+        }
+        [[ $(docker network inspect -f '{{.Internal}}' "${project}_default") == true ]]
+    else
+        "${compose[@]}" up -d --wait postgres
+    fi
     db_id=$(docker inspect -f '{{.Id}}' $("${compose[@]}" ps -q postgres))
     volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$db_id")
     [[ $(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "org.starscout.purpose"}}' "$db_id") == "$project/disposable-api-test" ]]
@@ -167,7 +217,7 @@ else
     [[ $binding =~ ^127\.0\.0\.1:([0-9]+)$ ]]
     port=${BASH_REMATCH[1]}
 fi
-export TEST_POSTGRES_DSN="postgresql://postgres:$FIXTURE_PASSWORD@127.0.0.1:$port/$TEST_POSTGRES_DB"
+export TEST_POSTGRES_DSN="postgresql://postgres:$FIXTURE_PASSWORD@127.0.0.1:$port/$TEST_POSTGRES_DB?connect_timeout=3"
 export STARSCOUT_DATABASE_URL="$TEST_POSTGRES_DSN"
 "$python" "$root/api/tools/owned_db.py"
 
