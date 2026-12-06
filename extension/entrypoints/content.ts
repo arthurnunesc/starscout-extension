@@ -82,13 +82,13 @@ async function refreshBadge() {
 
   try {
     const result = await fetchStarIntegrity(repo);
-    updateBadgeText(badge, result, spaceAfterIcon);
+    updateBadgeText(badge, formatBadgeText(result), result.suspectedNonLegitPercent, spaceAfterIcon);
     badge.title = 'StarScout suspected non-legit stars';
 
     installPopoverInteractions(badge, result);
   } catch (error) {
     console.warn('[StarScout] API request failed', error);
-    badge.textContent = 'StarScout: unavailable';
+    updateBadgeText(badge, 'StarScout: unavailable', null, spaceAfterIcon);
   }
 }
 
@@ -369,10 +369,10 @@ function formatBadgeText(result: StarIntegrityResponse): string {
 
 function updateBadgeText(
   badge: HTMLElement,
-  result: StarIntegrityResponse,
+  text: string,
+  percent: number | null,
   spaceAfterIcon: boolean,
 ): void {
-  const text = formatBadgeText(result);
   const svg = badge.querySelector('svg');
   badge.innerHTML = '';
   if (svg) {
@@ -380,7 +380,6 @@ function updateBadgeText(
     if (spaceAfterIcon) badge.append(' ');
   }
 
-  const percent = result.suspectedNonLegitPercent;
   const match = text.match(/^(.+?)\s+-\s+(.+)$/);
   if (match) {
     if (badge.classList.contains('Link--secondary')) {
