@@ -83,9 +83,11 @@ evidence. Confirm the deployed revision and proxy rules, then run the paired
 trials and pass the [report gate](../api/tools/benchmark-report.md) before
 scheduling cutover.
 
-## Prepare and rehearse away from the VPS
+## Source and build-mode validation
 
-On a disposable Docker host, use the documented package prerequisites and run:
+These are the standard source and build-mode checks. For the parallel test
+on the production server, use the [operator plan](rust-api-rehearsal.md)
+and the prebuilt commands below.
 
 ```sh
 (cd backend && uv sync --locked)
@@ -103,9 +105,9 @@ proceeding.
 ### Prebuilt rehearsal on a shared host
 
 The bounded prebuilt mode is prepared for an isolated Docker trial. It does
-not load archives, build, pull, tag, or delete preloaded images. First test it
-on a disposable Linux Docker host; static checks do not prove that the local
-daemon accepts the image references or that its loopback forwarding reaches
+not load archives, build, pull, tag, or delete preloaded images. Check the
+image references on the VPS daemon with preflight. During the bounded run
+verify that loopback forwarding reaches
 containers on the internal network.
 
 On the build host, build the release and Python **checkout baseline** images

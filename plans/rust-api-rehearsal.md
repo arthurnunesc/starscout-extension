@@ -1,62 +1,43 @@
 # StarScout Rust API: operator review plan
 
-**Decision requested:** Approve this plan for off-host validation. Neither
-this review nor a successful rehearsal authorizes a live cutover.
+**Decision:** Run the isolated rehearsal on the production server while
+Python continues to serve all public traffic. Review the results before
+deciding whether to promote Rust. A passing run does not switch traffic.
 
 ## What stays in scope
 
-Rehearse Python → Rust → Python with synthetic data, first on a disposable
-Linux Docker host. If the owner separately approves a rehearsal on the VPS,
-repeat only the bounded smoke run there. Leave production API, Postgres,
+Rehearse Python → Rust → Python with synthetic data in a separate Compose
+project on the VPS. Only the test API changes during these steps. Leave production API, Postgres,
 credentials, ingress and status-only SSH access untouched. Do not run
 capacity or soak traffic on the VPS. Do not publish images as part of this
 work. Use the existing runner rather than creating a deployment system.
 
-## 1. Prepare and validate off-host
+## 1. Prepare the rehearsal inputs
 
 The Python/Rust parity and fault suite passed locally after the docs fix and
 again before `7e0aafd` was committed. No Docker rehearsal has run. The
 prebuilt flow proves smoke and replacement behavior, not full parity, and
 skips the containerized importer check.
 
-1. Select the reviewed `feat/rust-api` commit with the docs method parity fix
-   and prebuilt rehearsal support (`7e0aafd` or reviewed descendant). Check
+1. Select `0918f61` or a reviewed descendant on `feat/rust-api` with the docs
+   method parity fix, prebuilt runner and full cache-row restart check. Check
    changes since its base; keep unrelated extension work out of the rehearsal.
-2. Obtain the target architecture from the operator. On a separate build host,
-   build the release Rust image and the repository Python baseline for that
-   architecture; obtain a matching Postgres 17 fixture image. Give each a
+2. Obtain the target architecture from the operator. Stage prebuilt images
+   for that architecture: the release Rust image, repository Python baseline
+   and a matching Postgres 17 fixture image. Give each a
    rehearsal-only tag and export only those tags. Record source revisions,
-   full image IDs, platforms, archive size and checksum. On each host,
-   verify the checksum and check the archive's embedded tags for collisions
-   before loading; match the loaded IDs to the record before preflight.
+   full image IDs, platforms, archive size and checksum for the operator.
    The checkout baseline proves rehearsal
    mechanics; it is not the exact production rollback artifact.
 3. Rerun and record the standard tests on the selected commit. Use Plan 001's
    Rust and Python checks, disposable parity/fault suite, TLS comparator
-   fixtures and extension compile. On the disposable Docker host also run
-   `images --check-cleanup` in its standard build mode to cover the importer
-   image check. Keep these results separate from the prebuilt smoke evidence.
-4. Use a disposable Linux Docker host with Compose available outside the
-   operator's personal Docker configuration. Verify which local daemon socket
-   the wrapper selects and load and inspect all three images on that daemon.
-   Execute the
-   [prebuilt validation and rehearsal commands](rust-api-results.md#prebuilt-rehearsal-on-a-shared-host).
-   Confirm the actual daemon accepts the image IDs and that fixture probes
-   reach only the randomly published IPv4 loopback ports. Confirm the
-   project-internal network has no route to live dependencies. Verify cleanup
-   after a normal run and one interruption after test containers exist.
-   Record the project name and independently check its labels for remaining
-   containers, volumes and networks; an interruption exit code alone proves
-   nothing about cleanup. Stop if resources remain or verification fails.
-   Also verify the manual recovery procedure below with a failed config
-   render. Allow the configured stop grace before treating cleanup as stuck.
-   Fix only concrete blockers.
+   fixtures and extension compile. Record the importer image check separately;
+   the bounded prebuilt run does not perform it.
 
-## 2. Decide whether to repeat on the VPS
+## 2. Check the production server before starting
 
-The owner chooses whether a VPS-specific rehearsal adds enough value after
-the off-host pass. If approved, use an authorized operator, not the
-status-only SSH account. Stage the rehearsal checkout, its populated
+Use the existing authorized operator session. The agent's status-only SSH
+account cannot start containers. Stage the rehearsal checkout, its populated
 `backend/.venv` and archives outside the live project directory. Verify the
 test environment before loading images. Include the host-side Python and
 importer guard tests in the headroom estimate; container limits do not
@@ -74,9 +55,16 @@ persistent operator session and give the observer a way to interrupt the
 foreground rehearsal with Ctrl-C, allowing its cleanup trap to run. Stop on
 failed live health, a live service restart, OOM, increased swap pressure, or
 the agreed resource or latency breach. If spare capacity is insufficient,
-skip the VPS rehearsal.
+defer the run until the server has enough headroom.
 
 ## 3. Execute the synthetic rehearsal
+
+On the daemon socket selected by the wrapper, check the archive checksum and
+embedded tags against the manifest and installed tags before loading. Match
+the three loaded image IDs to the manifest. Run the [prebuilt preflight and
+rehearsal commands](rust-api-results.md#prebuilt-rehearsal-on-a-shared-host)
+in order; stop if preflight fails. Confirm the internal network is separate
+from live dependencies and only the loopback fixture ports are reachable.
 
 Use the same random Compose project, internal network and disposable volume
 for all steps. Use generated test credentials, verify the database ownership
@@ -102,7 +90,9 @@ GitHub stub has no published port.
    identities are unchanged after both replacements.
 4. On pass, failure or interruption, clean up only the owned test project.
    Confirm no test containers, volumes or networks remain. Verify live health
-   and container identities are unchanged if the rehearsal ran on the VPS.
+   and container identities match the pre-run baseline. Verify cleanup
+   independently by exact project label after a normal run and a controlled
+   interruption with fixture containers running. Allow the stop grace period.
    Record the test image IDs, resource peaks, and results; retain or remove
    only rehearsal-specific archives and tags as separately agreed. Do not
    remove preloaded images by image ID.
@@ -142,8 +132,10 @@ screen compared warm workloads; it did not establish sustainable production
 capacity or pass the official gate. Before cutover, complete [Plan 001's benchmark
 gate](001-rust-api-migration.md#phase-5--prove-performance-and-resource-gains):
 agree on the load and budgets, finish the missing matched-run orchestration,
-overlap instrumentation and resource collection, run off-VPS trials, and
-record a passing comparison report.
+overlap instrumentation and resource collection, and record a passing comparison
+report. The bounded parallel rehearsal does not satisfy this gate. If that
+comparison cannot be run within the shared server's agreed limits, record it
+as unresolved when presenting results; do not start a capacity test on the VPS.
 
 Use the [API-only cutover and rollback commands](rust-api-results.md#cutover-and-rollback-commands-deployment-agent-only)
 only after those gates pass. Verify the running image and unchanged live
