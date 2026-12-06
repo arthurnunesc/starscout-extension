@@ -374,27 +374,31 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
             "readiness",
         )
         smoke(candidate)
-        with owned_connection() as conn:
-            row = conn.execute(
-                "SELECT canonical_full_name, github_repo_id, github_node_id, stargazers_count "
-                "FROM github_repo_cache WHERE repo = %s",
-                ("Owner/cold",),
-            ).fetchone()
-            if row != ("Canonical/cold", 12345678901, "node", 100):
-                raise RuntimeError("Rust did not persist the expected cache row")
+        written = read_cold_cache_row()
+        if (
+            written is None
+            or written[:-1]
+            != (
+                "Owner/cold",
+                "Canonical/cold",
+                12345678901,
+                "node",
+                100,
+            )
+            or written[-1] is None
+        ):
+            raise RuntimeError("Rust did not persist the expected cache row")
+        # Stop the stub before testing restart; a refetch must not hide a lost row.
+        compose(candidate, "rm", "-s", "-f", "stub")
         command("docker", "restart", container["Id"])
         wait_healthy(container["Id"])
+        if read_cold_cache_row() != written:
+            raise RuntimeError("cache row changed across the Rust restart")
         smoke(candidate)
-        compose(candidate, "rm", "-s", "-f", "stub")
         replace(rollback, python_image)
         smoke(rollback)
-        with owned_connection() as conn:
-            row = conn.execute(
-                "SELECT stargazers_count FROM github_repo_cache WHERE repo = %s",
-                ("Owner/cold",),
-            ).fetchone()
-            if row != (100,):
-                raise RuntimeError("cache row changed during rollback")
+        if read_cold_cache_row() != written:
+            raise RuntimeError("cache row changed during rollback")
         identity()
         print("Image cutover and rollback rehearsal passed")
     finally:
@@ -425,6 +429,15 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
             )
             if sys.exc_info()[0] is None:
                 raise RuntimeError("image cleanup failed")
+
+
+def read_cold_cache_row():
+    with owned_connection() as conn:
+        return conn.execute(
+            "SELECT repo, canonical_full_name, github_repo_id, github_node_id, "
+            "stargazers_count, fetched_at FROM github_repo_cache WHERE repo = %s",
+            ("Owner/cold",),
+        ).fetchone()
 
 
 if __name__ == "__main__":

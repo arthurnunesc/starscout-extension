@@ -196,6 +196,9 @@ else
             fi
         done
     fi
+    if $prebuilt; then
+        printf 'Disposable project=%s directory=%s daemon=%s\n' "$project" "$run" "$DOCKER_HOST"
+    fi
     started=true
     if $prebuilt; then
         "${compose[@]}" up -d --wait --no-build --pull never postgres
