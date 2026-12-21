@@ -14,6 +14,10 @@ def test_postgres_import_is_idempotent_for_same_source_dataset() -> None:
     database_url = os.getenv("TEST_POSTGRES_DSN")
     if not database_url:
         pytest.skip("TEST_POSTGRES_DSN is not set")
+    expected_db = os.getenv("TEST_POSTGRES_DB")
+    expected_identity = os.getenv("TEST_POSTGRES_IDENTITY")
+    if not expected_db or not expected_db.startswith("starscout_test_") or not expected_identity:
+        pytest.fail("Importer integration requires wrapper-generated database ownership")
 
     source = FixtureStarScoutSource(
         low_activity=[
@@ -27,6 +31,16 @@ def test_postgres_import_is_idempotent_for_same_source_dataset() -> None:
     )
 
     with psycopg.connect(database_url) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_catalog.current_database()")
+            if cursor.fetchone() != (expected_db,):
+                pytest.fail("Importer test database name does not match")
+            try:
+                cursor.execute("SELECT identity FROM public.starscout_test_owner")
+            except psycopg.Error:
+                pytest.fail("Importer test database ownership marker is missing or unreadable")
+            if cursor.fetchall() != [(expected_identity,)]:
+                pytest.fail("Importer test database identity does not match")
         _truncate_phase_two_tables(connection)
         store = PostgresImportStore(connection)
         service = ImportService(source=source, store=store)

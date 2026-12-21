@@ -56,7 +56,8 @@ Start here based on what you need:
 
 Repository map:
 
-- `backend/` - FastAPI backend and importer managed with `uv`.
+- `api/` - Rust serving API candidate and contract checks.
+- `backend/` - Python importer and FastAPI reference for parity and rollback.
 - `extension/` - WXT + React browser extension.
 - `infra/` - Docker Compose infrastructure.
 - `docs/` - Developer, architecture, deployment, QA, and attribution notes.

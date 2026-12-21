@@ -1,0 +1,52 @@
+name: API checks
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+      - name: Install Python dependencies
+        working-directory: backend
+        run: uv sync --locked
+      - name: Rust format
+        working-directory: api
+        run: cargo fmt --all -- --check
+      - name: Rust lint
+        working-directory: api
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Rust tests
+        working-directory: api
+        run: cargo test --locked
+      - name: Build integration binary
+        working-directory: api
+        run: cargo build --locked
+      - name: Python tests
+        working-directory: backend
+        run: |
+          env -u TEST_POSTGRES_DSN uv run --locked python -m pytest -q -m "not integration"
+          uv run --locked ruff check .
+      - name: Validate serving Compose configuration
+        run: docker compose --env-file .env.deploy.example -f infra/docker-compose.yml config --quiet
+      - name: Synthetic database and API checks
+        run: |
+          bash api/tools/integration.sh all --check-cleanup
+          bash api/tools/integration.sh usage --check-cleanup
+      - name: Benchmark fixture and report checks
+        run: |
+          uv pip install --python backend/.venv/bin/python psycopg-pool==3.3.0
+          backend/.venv/bin/python -m unittest discover -s api/tests -p 'test_*.py'
+          bash api/tools/benchmark.sh --fixture-check
+      - name: Image and rollback rehearsal
+        run: bash api/tools/integration.sh images --check-cleanup

@@ -1,0 +1,1260 @@
+{
+  "cache_writes": [
+    [
+      "Owner/cold",
+      "Canonical/cold",
+      12345678901,
+      "node",
+      100
+    ],
+    [
+      "Owner/stale",
+      "Canonical/stale",
+      12345678901,
+      "node",
+      100
+    ]
+  ],
+  "case_sensitive": {
+    "body": {
+      "analyzed": false,
+      "analyzedThrough": null,
+      "breakdown": null,
+      "currentStars": null,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": null,
+      "githubRepoId": null,
+      "repo": "owner/fresh",
+      "suspectedNonLegitPercent": null,
+      "suspectedNonLegitStars": null,
+      "warnings": [
+        "Repository has no StarScout suspicious-star aggregate."
+      ]
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "cold": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 100,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 75,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/cold",
+      "suspectedNonLegitPercent": 25.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": []
+    },
+    "github_calls": [
+      "/repos/Owner/cold"
+    ],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "cors_get": {
+    "body": {
+      "service": "StarScout API",
+      "status": "ok"
+    },
+    "github_calls": [],
+    "headers": {
+      "access-control-allow-origin": "https://github.com",
+      "content-type": "application/json",
+      "vary": "Origin"
+    },
+    "status": 200
+  },
+  "disabled_docs": {
+    "body": {
+      "detail": "Not Found"
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 404
+  },
+  "disabled_openapi.json": {
+    "body": {
+      "components": {
+        "schemas": {
+          "HTTPValidationError": {
+            "properties": {
+              "detail": {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationError"
+                },
+                "title": "Detail",
+                "type": "array"
+              }
+            },
+            "title": "HTTPValidationError",
+            "type": "object"
+          },
+          "IntegrityBreakdownResponse": {
+            "properties": {
+              "lockstep": {
+                "title": "Lockstep",
+                "type": "integer"
+              },
+              "lowActivity": {
+                "title": "Lowactivity",
+                "type": "integer"
+              },
+              "overlap": {
+                "title": "Overlap",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "lowActivity",
+              "lockstep",
+              "overlap"
+            ],
+            "title": "IntegrityBreakdownResponse",
+            "type": "object"
+          },
+          "StarIntegrityResponse": {
+            "properties": {
+              "analyzed": {
+                "title": "Analyzed",
+                "type": "boolean"
+              },
+              "analyzedThrough": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Analyzedthrough"
+              },
+              "breakdown": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/IntegrityBreakdownResponse"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "currentStars": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currentstars"
+              },
+              "dataSource": {
+                "title": "Datasource",
+                "type": "string"
+              },
+              "estimatedLegitStars": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Estimatedlegitstars"
+              },
+              "githubRepoId": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Githubrepoid"
+              },
+              "repo": {
+                "title": "Repo",
+                "type": "string"
+              },
+              "suspectedNonLegitPercent": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suspectednonlegitpercent"
+              },
+              "suspectedNonLegitStars": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suspectednonlegitstars"
+              },
+              "warnings": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Warnings",
+                "type": "array"
+              }
+            },
+            "required": [
+              "repo",
+              "analyzed",
+              "githubRepoId",
+              "currentStars",
+              "suspectedNonLegitStars",
+              "estimatedLegitStars",
+              "suspectedNonLegitPercent",
+              "breakdown",
+              "analyzedThrough",
+              "dataSource",
+              "warnings"
+            ],
+            "title": "StarIntegrityResponse",
+            "type": "object"
+          },
+          "ValidationError": {
+            "properties": {
+              "ctx": {
+                "title": "Context",
+                "type": "object"
+              },
+              "input": {
+                "title": "Input"
+              },
+              "loc": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "title": "Location",
+                "type": "array"
+              },
+              "msg": {
+                "title": "Message",
+                "type": "string"
+              },
+              "type": {
+                "title": "Error Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "loc",
+              "msg",
+              "type"
+            ],
+            "title": "ValidationError",
+            "type": "object"
+          }
+        }
+      },
+      "info": {
+        "title": "StarScout API",
+        "version": "0.1.0"
+      },
+      "openapi": "3.1.0",
+      "paths": {
+        "/health": {
+          "get": {
+            "operationId": "health_health_get",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "title": "Response Health Health Get",
+                      "type": "object"
+                    }
+                  }
+                },
+                "description": "Successful Response"
+              }
+            },
+            "summary": "Health",
+            "tags": [
+              "system"
+            ]
+          }
+        },
+        "/repos/{owner}/{repo}/star-integrity": {
+          "get": {
+            "operationId": "get_star_integrity_repos__owner___repo__star_integrity_get",
+            "parameters": [
+              {
+                "in": "path",
+                "name": "owner",
+                "required": true,
+                "schema": {
+                  "maxLength": 39,
+                  "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$",
+                  "title": "Owner",
+                  "type": "string"
+                }
+              },
+              {
+                "in": "path",
+                "name": "repo",
+                "required": true,
+                "schema": {
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "title": "Repo",
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/StarIntegrityResponse"
+                    }
+                  }
+                },
+                "description": "Successful Response"
+              },
+              "422": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  }
+                },
+                "description": "Validation Error"
+              }
+            },
+            "summary": "Get Star Integrity",
+            "tags": [
+              "repos"
+            ]
+          }
+        }
+      }
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "disabled_redoc": {
+    "body": {
+      "detail": "Not Found"
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 404
+  },
+  "docs": {
+    "body": "<html>",
+    "github_calls": [],
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "status": 200
+  },
+  "encoded": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 100,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 75,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/fresh",
+      "suspectedNonLegitPercent": 25.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": []
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "encoded_slash": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 100,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 75,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/fresh",
+      "suspectedNonLegitPercent": 25.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": []
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "fresh": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 100,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 75,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/fresh",
+      "suspectedNonLegitPercent": 25.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": []
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "github_403": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 25,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 0,
+      "githubRepoId": null,
+      "repo": "Owner/status403",
+      "suspectedNonLegitPercent": 100.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": [
+        "GitHub repository metadata is rate limited; using StarScout count denominator."
+      ]
+    },
+    "github_calls": [
+      "/repos/Owner/status403"
+    ],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "github_404": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 25,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 0,
+      "githubRepoId": null,
+      "repo": "Owner/status404",
+      "suspectedNonLegitPercent": 100.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": [
+        "GitHub repository metadata was not found; using StarScout count denominator."
+      ]
+    },
+    "github_calls": [
+      "/repos/Owner/status404"
+    ],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "github_429": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 25,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 0,
+      "githubRepoId": null,
+      "repo": "Owner/status429",
+      "suspectedNonLegitPercent": 100.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": [
+        "GitHub repository metadata is rate limited; using StarScout count denominator."
+      ]
+    },
+    "github_calls": [
+      "/repos/Owner/status429"
+    ],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "github_500": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 25,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 0,
+      "githubRepoId": null,
+      "repo": "Owner/status500",
+      "suspectedNonLegitPercent": 100.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": [
+        "GitHub repository metadata lookup failed; using StarScout count denominator."
+      ]
+    },
+    "github_calls": [
+      "/repos/Owner/status500"
+    ],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "head": {
+    "body": "",
+    "github_calls": [],
+    "headers": {
+      "allow": "GET",
+      "content-type": "application/json"
+    },
+    "status": 405
+  },
+  "health": {
+    "body": {
+      "service": "StarScout API",
+      "status": "ok"
+    },
+    "github_calls": [],
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "invalid_github_payload": {
+    "body": "Internal Server Error",
+    "github_calls": [
+      "/repos/Owner/invalidpayload"
+    ],
+    "headers": {
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "status": 500
+  },
+  "limiter_rejected": {
+    "body": {
+      "detail": "Rate limit exceeded."
+    },
+    "headers": {
+      "content-type": "application/json",
+      "retry-after": "<positive-integer>"
+    },
+    "status": 429
+  },
+  "limiter_unmatched": {
+    "body": {
+      "detail": "Not Found"
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 404
+  },
+  "method": {
+    "body": {
+      "detail": "Method Not Allowed"
+    },
+    "github_calls": [],
+    "headers": {
+      "allow": "GET",
+      "content-type": "application/json"
+    },
+    "status": 405
+  },
+  "mismatch": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 10,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 0,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/mismatch",
+      "suspectedNonLegitPercent": 250.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": [
+        "Current star count is lower than suspected suspicious-star count."
+      ]
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "missing": {
+    "body": {
+      "analyzed": false,
+      "analyzedThrough": null,
+      "breakdown": null,
+      "currentStars": null,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": null,
+      "githubRepoId": null,
+      "repo": "Owner/missing",
+      "suspectedNonLegitPercent": null,
+      "suspectedNonLegitStars": null,
+      "warnings": [
+        "Repository has no StarScout suspicious-star aggregate."
+      ]
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "not_found": {
+    "body": {
+      "detail": "Not Found"
+    },
+    "github_calls": [],
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 404
+  },
+  "openapi": {
+    "body": {
+      "components": {
+        "schemas": {
+          "HTTPValidationError": {
+            "properties": {
+              "detail": {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationError"
+                },
+                "title": "Detail",
+                "type": "array"
+              }
+            },
+            "title": "HTTPValidationError",
+            "type": "object"
+          },
+          "IntegrityBreakdownResponse": {
+            "properties": {
+              "lockstep": {
+                "title": "Lockstep",
+                "type": "integer"
+              },
+              "lowActivity": {
+                "title": "Lowactivity",
+                "type": "integer"
+              },
+              "overlap": {
+                "title": "Overlap",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "lowActivity",
+              "lockstep",
+              "overlap"
+            ],
+            "title": "IntegrityBreakdownResponse",
+            "type": "object"
+          },
+          "StarIntegrityResponse": {
+            "properties": {
+              "analyzed": {
+                "title": "Analyzed",
+                "type": "boolean"
+              },
+              "analyzedThrough": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Analyzedthrough"
+              },
+              "breakdown": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/IntegrityBreakdownResponse"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "currentStars": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currentstars"
+              },
+              "dataSource": {
+                "title": "Datasource",
+                "type": "string"
+              },
+              "estimatedLegitStars": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Estimatedlegitstars"
+              },
+              "githubRepoId": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Githubrepoid"
+              },
+              "repo": {
+                "title": "Repo",
+                "type": "string"
+              },
+              "suspectedNonLegitPercent": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suspectednonlegitpercent"
+              },
+              "suspectedNonLegitStars": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suspectednonlegitstars"
+              },
+              "warnings": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Warnings",
+                "type": "array"
+              }
+            },
+            "required": [
+              "repo",
+              "analyzed",
+              "githubRepoId",
+              "currentStars",
+              "suspectedNonLegitStars",
+              "estimatedLegitStars",
+              "suspectedNonLegitPercent",
+              "breakdown",
+              "analyzedThrough",
+              "dataSource",
+              "warnings"
+            ],
+            "title": "StarIntegrityResponse",
+            "type": "object"
+          },
+          "ValidationError": {
+            "properties": {
+              "ctx": {
+                "title": "Context",
+                "type": "object"
+              },
+              "input": {
+                "title": "Input"
+              },
+              "loc": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "title": "Location",
+                "type": "array"
+              },
+              "msg": {
+                "title": "Message",
+                "type": "string"
+              },
+              "type": {
+                "title": "Error Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "loc",
+              "msg",
+              "type"
+            ],
+            "title": "ValidationError",
+            "type": "object"
+          }
+        }
+      },
+      "info": {
+        "title": "StarScout API",
+        "version": "0.1.0"
+      },
+      "openapi": "3.1.0",
+      "paths": {
+        "/health": {
+          "get": {
+            "operationId": "health_health_get",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "title": "Response Health Health Get",
+                      "type": "object"
+                    }
+                  }
+                },
+                "description": "Successful Response"
+              }
+            },
+            "summary": "Health",
+            "tags": [
+              "system"
+            ]
+          }
+        },
+        "/repos/{owner}/{repo}/star-integrity": {
+          "get": {
+            "operationId": "get_star_integrity_repos__owner___repo__star_integrity_get",
+            "parameters": [
+              {
+                "in": "path",
+                "name": "owner",
+                "required": true,
+                "schema": {
+                  "maxLength": 39,
+                  "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$",
+                  "title": "Owner",
+                  "type": "string"
+                }
+              },
+              {
+                "in": "path",
+                "name": "repo",
+                "required": true,
+                "schema": {
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "title": "Repo",
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/StarIntegrityResponse"
+                    }
+                  }
+                },
+                "description": "Successful Response"
+              },
+              "422": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  }
+                },
+                "description": "Validation Error"
+              }
+            },
+            "summary": "Get Star Integrity",
+            "tags": [
+              "repos"
+            ]
+          }
+        }
+      }
+    },
+    "github_calls": [],
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "owner_invalid": {
+    "body": {
+      "detail": [
+        {
+          "ctx": {
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+          },
+          "input": "bad owner",
+          "loc": [
+            "path",
+            "owner"
+          ],
+          "msg": "String should match pattern '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$'",
+          "type": "string_pattern_mismatch"
+        }
+      ]
+    },
+    "github_calls": [],
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 422
+  },
+  "owner_long": {
+    "body": {
+      "detail": [
+        {
+          "ctx": {
+            "max_length": 39
+          },
+          "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "loc": [
+            "path",
+            "owner"
+          ],
+          "msg": "String should have at most 39 characters",
+          "type": "string_too_long"
+        }
+      ]
+    },
+    "github_calls": [],
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 422
+  },
+  "preflight_allowed": {
+    "body": "OK",
+    "github_calls": [],
+    "headers": {
+      "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+      "access-control-allow-methods": "GET, OPTIONS",
+      "access-control-allow-origin": "https://github.com",
+      "access-control-max-age": "600",
+      "content-type": "text/plain; charset=utf-8",
+      "vary": "Origin"
+    },
+    "status": 200
+  },
+  "preflight_denied": {
+    "body": "Disallowed CORS origin",
+    "github_calls": [],
+    "headers": {
+      "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+      "access-control-allow-methods": "GET, OPTIONS",
+      "access-control-max-age": "600",
+      "content-type": "text/plain; charset=utf-8",
+      "vary": "Origin"
+    },
+    "status": 400
+  },
+  "redoc": {
+    "body": "<html>",
+    "github_calls": [],
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "status": 200
+  },
+  "repo_invalid": {
+    "body": {
+      "detail": [
+        {
+          "ctx": {
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "input": "bad repo",
+          "loc": [
+            "path",
+            "repo"
+          ],
+          "msg": "String should match pattern '^[A-Za-z0-9_.-]+$'",
+          "type": "string_pattern_mismatch"
+        }
+      ]
+    },
+    "github_calls": [],
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 422
+  },
+  "repo_long": {
+    "body": {
+      "detail": [
+        {
+          "ctx": {
+            "max_length": 100
+          },
+          "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "loc": [
+            "path",
+            "repo"
+          ],
+          "msg": "String should have at most 100 characters",
+          "type": "string_too_long"
+        }
+      ]
+    },
+    "github_calls": [],
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 422
+  },
+  "round_1000000000_3": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 3,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 0,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/round1000000000x3",
+      "suspectedNonLegitPercent": 33333333333.33,
+      "suspectedNonLegitStars": 1000000000,
+      "warnings": [
+        "Current star count is lower than suspected suspicious-star count."
+      ]
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "round_1_160": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 160,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 159,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/round1x160",
+      "suspectedNonLegitPercent": 0.62,
+      "suspectedNonLegitStars": 1,
+      "warnings": []
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "round_1_32": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 32,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 31,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/round1x32",
+      "suspectedNonLegitPercent": 3.12,
+      "suspectedNonLegitStars": 1,
+      "warnings": []
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "slash": {
+    "body": "",
+    "github_calls": [],
+    "headers": {
+      "location": "http://127.0.0.1:<PORT>/health"
+    },
+    "status": 307
+  },
+  "stale": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 100,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 75,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/stale",
+      "suspectedNonLegitPercent": 25.0,
+      "suspectedNonLegitStars": 25,
+      "warnings": []
+    },
+    "github_calls": [
+      "/repos/Owner/stale"
+    ],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "unexpected_cache_writes": [],
+  "zero": {
+    "body": {
+      "analyzed": true,
+      "analyzedThrough": "2025-01-01",
+      "breakdown": {
+        "lockstep": 10,
+        "lowActivity": 20,
+        "overlap": 5
+      },
+      "currentStars": 0,
+      "dataSource": "StarScout Zenodo dataset",
+      "estimatedLegitStars": 0,
+      "githubRepoId": 12345678901,
+      "repo": "Canonical/zero",
+      "suspectedNonLegitPercent": 0.0,
+      "suspectedNonLegitStars": 0,
+      "warnings": []
+    },
+    "github_calls": [],
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "content-type": "application/json"
+    },
+    "status": 200
+  }
+}
