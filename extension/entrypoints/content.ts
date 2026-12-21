@@ -45,6 +45,10 @@ type RepositoryVisibility = 'public' | 'private' | 'unknown' | 'pending';
 // Retry an inconclusive GitHub API visibility check only after this delay, so
 // DOM mutations do not cause a request loop.
 const UNKNOWN_VISIBILITY_RETRY_MS = 60_000;
+// A not-public result is rechecked on a later visit after this delay, in case
+// the repository was made public. Repeat checks on the same visit stop earlier,
+// through notPublicHref.
+const PRIVATE_VISIBILITY_RECHECK_MS = 5 * 60_000;
 const GITHUB_API_TIMEOUT_MS = 5_000;
 const STAR_COUNT_TEXT = /^[\d.,]+\s*[kmb]?\s+stars?$/i;
 
@@ -59,6 +63,11 @@ function installBadgeUpdater() {
   let retryTimer: number | undefined;
 
   const update = () => {
+    // Forget a not-public result once the user leaves that URL, also for pages
+    // that are not repositories (such as the repository settings).
+    if (notPublicHref !== null && window.location.href !== notPublicHref) {
+      notPublicHref = null;
+    }
     // Do not reset a pending timer: frequent DOM mutations would postpone the
     // refresh forever. refreshBadge() reads the URL and DOM when it runs.
     if (retryTimer !== undefined || !needsRefresh(window.location.href, parseGitHubRepo(window.location))) {
@@ -122,8 +131,6 @@ async function refreshBadge() {
     removeBadge();
     return;
   }
-  // A repository can change from private to public, so recheck it on a later visit.
-  notPublicHref = null;
   if (document.getElementById(BADGE_ID)?.dataset.starscoutHref !== href) {
     removeBadge();
   }
@@ -309,8 +316,7 @@ function findRepoVisibilityObject(
 }
 
 // Last resort: an anonymous GitHub REST API request. It sends no cookies, so a
-// private repository returns 404, which is cached as 'private' for the page
-// session. Only an inconclusive result is retried.
+// private repository returns 404, which is cached as 'private'.
 function getVisibilityFromGitHubApi(repo: GitHubRepo): Promise<RepositoryVisibility> {
   const key = repoKey(repo);
   const cached = visibilityCache.get(key);
@@ -324,6 +330,8 @@ function getVisibilityFromGitHubApi(repo: GitHubRepo): Promise<RepositoryVisibil
     if (visibility === 'unknown') {
       const retryAt = Math.max(Date.now() + UNKNOWN_VISIBILITY_RETRY_MS, githubApiRateLimitedUntil);
       visibilityCache.set(key, { result, expiresAt: retryAt });
+    } else if (visibility === 'private') {
+      visibilityCache.set(key, { result, expiresAt: Date.now() + PRIVATE_VISIBILITY_RECHECK_MS });
     }
   });
   return result;
@@ -372,24 +380,27 @@ async function requestVisibilityFromGitHubApi(repo: GitHubRepo): Promise<Reposit
 // The anonymous limit is per IP address. After a 403 or 429, stop all GitHub
 // API requests until GitHub says the limit resets.
 function recordGitHubApiRateLimit(response: Response): void {
+  const now = Date.now();
   const retryAfter = response.headers.get('Retry-After')?.trim() ?? '';
   const retryAfterSeconds = Number(retryAfter);
-  const retryAfterDate = Date.parse(retryAfter);
+  const retryAfterDate =
+    retryAfter && !Number.isFinite(retryAfterSeconds) ? Date.parse(retryAfter) : Number.NaN;
   const resetEpochSeconds = Number(response.headers.get('X-RateLimit-Reset'));
   let until = 0;
   if (retryAfter && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
-    until = Date.now() + retryAfterSeconds * 1000;
-  } else if (Number.isFinite(retryAfterDate)) {
+    until = now + retryAfterSeconds * 1000;
+  } else if (Number.isFinite(retryAfterDate) && retryAfterDate > now) {
     until = retryAfterDate;
   } else if (
     response.headers.get('X-RateLimit-Remaining') === '0' &&
     Number.isFinite(resetEpochSeconds) &&
-    resetEpochSeconds > 0
+    resetEpochSeconds * 1000 > now
   ) {
     until = resetEpochSeconds * 1000;
-  } else if (response.status === 429) {
-    // A secondary rate limit can come without a usable reset time.
-    until = Date.now() + UNKNOWN_VISIBILITY_RETRY_MS;
+  }
+  if (response.status === 429 && until <= now) {
+    // A secondary rate limit can come without a usable future reset time.
+    until = now + UNKNOWN_VISIBILITY_RETRY_MS;
   }
   githubApiRateLimitedUntil = Math.max(githubApiRateLimitedUntil, until);
 }
