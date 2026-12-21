@@ -27,9 +27,11 @@ actor identities, and does not support private repositories or GitHub Enterprise
 Server. Missing data is shown as "not analyzed," not as zero suspected stars.
 
 This extension sends only the public `owner/repo` identifier of a recognized
-public repository page to the StarScout API. It does not collect GitHub
+public repository page to the StarScout API. It does not send GitHub
 credentials, account identity, extension-specific user IDs, or private
-repository names or contents. See the privacy policy for full details.
+repository names or contents to the StarScout API. To confirm that a repository
+is public, it can send an anonymous request for the repository to GitHub's own
+API. See the privacy policy for full details.
 
 Data and methodology attribution: StarScout, ICSE 2026 paper, and Zenodo DOI
 10.5281/zenodo.17009694.
@@ -74,16 +76,18 @@ normal external attribution link, not executable code.
   user agent) are sent to the StarScout API.
 - **Is the data transmitted secure?** Yes — the API uses HTTPS.
 - **Is the data transmitted user-identifiable?** No — the extension does not
-  send GitHub identity, credentials, extension-specific user IDs, or private
-  repository data.
+  send GitHub identity, credentials, or extension-specific user IDs, and it
+  sends no private repository data to the StarScout API.
 - **Do you sell user data?** No.
 - **Do you use user data for purposes other than the extension's single purpose?**
   No.
 - **Does the extension contact other services?** When the GitHub page does not
   say whether a repository is public, the content script sends an anonymous
   request (no cookies or credentials) for that `owner/repo` to GitHub's own REST
-  API at `https://api.github.com`. Nothing is sent to StarScout unless GitHub
-  confirms that the repository is public.
+  API at `https://api.github.com`. This `owner/repo` can be the name of a
+  private repository that the user is viewing on GitHub; the request goes to
+  GitHub only. Nothing is sent to StarScout unless the repository is confirmed
+  public.
 - **Do you transfer user data to third parties?** The service does not sell user
   data or share account identity. The backend tries to query GitHub for public
   repository metadata needed to provide the feature.

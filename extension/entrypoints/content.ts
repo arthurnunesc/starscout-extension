@@ -89,7 +89,11 @@ function needsRefresh(href: string, repo: GitHubRepo | null): boolean {
   if (!repo) {
     return !!badge;
   }
-  if (refreshInFlightHref === href || notPublicHref === href) {
+  if (notPublicHref === href) {
+    // Remove a badge left from another URL, then stay idle.
+    return !!badge;
+  }
+  if (refreshInFlightHref === href) {
     return false;
   }
   if (!badge || badge.dataset.starscoutHref !== href) {
@@ -114,6 +118,12 @@ async function refreshBadge() {
     removeBadge();
     return;
   }
+  if (notPublicHref === href) {
+    removeBadge();
+    return;
+  }
+  // A repository can change from private to public, so recheck it on a later visit.
+  notPublicHref = null;
   if (document.getElementById(BADGE_ID)?.dataset.starscoutHref !== href) {
     removeBadge();
   }
@@ -362,17 +372,24 @@ async function requestVisibilityFromGitHubApi(repo: GitHubRepo): Promise<Reposit
 // The anonymous limit is per IP address. After a 403 or 429, stop all GitHub
 // API requests until GitHub says the limit resets.
 function recordGitHubApiRateLimit(response: Response): void {
-  const retryAfterSeconds = Number(response.headers.get('Retry-After'));
+  const retryAfter = response.headers.get('Retry-After')?.trim() ?? '';
+  const retryAfterSeconds = Number(retryAfter);
+  const retryAfterDate = Date.parse(retryAfter);
   const resetEpochSeconds = Number(response.headers.get('X-RateLimit-Reset'));
   let until = 0;
-  if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+  if (retryAfter && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
     until = Date.now() + retryAfterSeconds * 1000;
+  } else if (Number.isFinite(retryAfterDate)) {
+    until = retryAfterDate;
   } else if (
     response.headers.get('X-RateLimit-Remaining') === '0' &&
     Number.isFinite(resetEpochSeconds) &&
     resetEpochSeconds > 0
   ) {
     until = resetEpochSeconds * 1000;
+  } else if (response.status === 429) {
+    // A secondary rate limit can come without a usable reset time.
+    until = Date.now() + UNKNOWN_VISIBILITY_RETRY_MS;
   }
   githubApiRateLimitedUntil = Math.max(githubApiRateLimitedUntil, until);
 }
