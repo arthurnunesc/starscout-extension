@@ -51,7 +51,10 @@ Store updates:
    - [x] Verify exactly one visible badge appears when the page contains hidden and visible sidebar copies
    - [ ] Verify the legacy sidebar and narrow-screen repository details still show the badge
    - [ ] While logged in to GitHub, verify the badge appears (the page has no
-     `repository_public` meta tag, so the extension falls back to the GitHub API)
+     `repository_public` meta tag, so the extension falls back to embedded page
+     data, then the header label, then the anonymous GitHub API)
+   - [ ] On a logged-in non-repository page such as `https://github.com/settings/profile`,
+     verify that no request goes to `api.github.com/repos/...`
    - [ ] Load the page in a narrow window, widen it, and verify the badge stays visible
 
 3. **Not-analyzed repository**:

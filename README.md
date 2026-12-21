@@ -64,14 +64,15 @@ Repository map:
 
 ## Privacy Posture
 
-- Sends only the public `owner/repo` identifier to the backend.
-- Sends nothing for a repository unless it is confirmed public. When the GitHub
-  page does not say whether a repository is public (for example, when you are
-  logged in), the extension asks GitHub's REST API
-  (`https://api.github.com/repos/<owner>/<repo>`) without cookies or
-  credentials. This request goes to GitHub only.
+- Sends only the public `owner/repo` identifier to the StarScout backend.
+- Sends nothing to the StarScout backend for a repository unless it is
+  confirmed public. When the GitHub page does not say whether a repository is
+  public (for example, when you are logged in), the extension asks GitHub's own
+  REST API (`https://api.github.com/repos/<owner>/<repo>`) without cookies or
+  credentials. That request goes to GitHub only and can include the name of a
+  private repository that you are viewing on GitHub.
 - Does not send user identity, GitHub credentials, extension-specific user IDs,
-  or private repository names or contents.
+  or private repository names or contents to the StarScout backend.
 - Does not show actor-level suspected stargazer evidence.
 - Backend returns aggregate repo-level metrics only.
 - The public API is read-only and rate-limited.

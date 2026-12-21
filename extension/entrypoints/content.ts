@@ -36,39 +36,39 @@ type BadgePlacement =
   | { mode: 'desktop-border-grid' | 'desktop-react-sidebar'; starStat: HTMLElement }
   | { mode: 'mobile-responsive-meta'; container: HTMLElement; repo: GitHubRepo };
 
-type RepositoryVisibility = 'public' | 'private' | 'unknown';
+// 'pending': the page is not ready to decide (stale SPA metadata, or no star
+// count yet). Retry on a later DOM mutation without asking the GitHub API.
+// 'private': definitely not public, or not visible to an anonymous request.
+// 'unknown': inconclusive (network error, rate limit). Retried later.
+type RepositoryVisibility = 'public' | 'private' | 'unknown' | 'pending';
 
-// Retry an inconclusive GitHub API visibility check (network error, rate limit)
-// only after this delay, so DOM mutations do not cause a request loop.
+// Retry an inconclusive GitHub API visibility check only after this delay, so
+// DOM mutations do not cause a request loop.
 const UNKNOWN_VISIBILITY_RETRY_MS = 60_000;
 const GITHUB_API_TIMEOUT_MS = 5_000;
 const STAR_COUNT_TEXT = /^[\d.,]+\s*[kmb]?\s+stars?$/i;
 
 const visibilityCache = new Map<string, { result: Promise<RepositoryVisibility>; expiresAt: number }>();
 const starIntegrityCache = new Map<string, Promise<StarIntegrityResponse>>();
+let githubApiRateLimitedUntil = 0;
 let refreshGeneration = 0;
+let refreshInFlightHref: string | null = null;
+let notPublicHref: string | null = null;
 
 function installBadgeUpdater() {
-  let lastUrl = '';
   let retryTimer: number | undefined;
 
   const update = () => {
-    const repo = parseGitHubRepo(window.location);
-    if (lastUrl === window.location.href) {
-      if (!repo) {
-        return;
-      }
-      const badge = document.getElementById(BADGE_ID);
-      // A hidden badge sits in a layout copy that GitHub hid after a resize.
-      // Move it only when a visible star count exists, to prevent a loop.
-      if (badge && (isVisible(badge) || !hasVisiblePlacement(repo))) {
-        return;
-      }
+    // Do not reset a pending timer: frequent DOM mutations would postpone the
+    // refresh forever. refreshBadge() reads the URL and DOM when it runs.
+    if (retryTimer !== undefined || !needsRefresh(window.location.href, parseGitHubRepo(window.location))) {
+      return;
     }
 
-    lastUrl = window.location.href;
-    window.clearTimeout(retryTimer);
-    retryTimer = window.setTimeout(() => void refreshBadge(), 150);
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      void refreshBadge();
+    }, 150);
   };
 
   update();
@@ -81,35 +81,81 @@ function installBadgeUpdater() {
   window.addEventListener('resize', update);
 }
 
+// True when the page does not show the correct badge for this URL. A pending
+// timer re-checks this before it does any work, so a finished refresh is never
+// repeated.
+function needsRefresh(href: string, repo: GitHubRepo | null): boolean {
+  const badge = document.getElementById(BADGE_ID);
+  if (!repo) {
+    return !!badge;
+  }
+  if (refreshInFlightHref === href || notPublicHref === href) {
+    return false;
+  }
+  if (!badge || badge.dataset.starscoutHref !== href) {
+    return true;
+  }
+  // A hidden badge sits in a layout copy that GitHub hid after a resize. Move
+  // it only when a visible star count exists, to prevent a loop.
+  return !isVisible(badge) && hasVisiblePlacement(repo);
+}
+
 async function refreshBadge() {
-  const generation = ++refreshGeneration;
   const href = window.location.href;
+  const repo = parseGitHubRepo(window.location);
+  if (!needsRefresh(href, repo)) {
+    return;
+  }
+
+  const generation = ++refreshGeneration;
   const isCurrent = () => generation === refreshGeneration && window.location.href === href;
 
-  removeBadge();
-
-  const repo = parseGitHubRepo(window.location);
   if (!repo) {
+    removeBadge();
     return;
   }
-  const visibility = await getRepositoryVisibility(repo);
-  if (visibility !== 'public' || !isCurrent()) {
-    return;
-  }
-
-  removeBadge();
-  const placement = findBadgePlacement(repo);
-  if (!placement) {
-    return;
+  if (document.getElementById(BADGE_ID)?.dataset.starscoutHref !== href) {
+    removeBadge();
   }
 
-  // The React sidebar puts the label directly after the icon's margin.
-  const spaceAfterIcon = placement.mode !== 'desktop-react-sidebar';
-  const badge = insertBadge(placement, 'StarScout checking', null, spaceAfterIcon);
+  // Keep the current badge in place while visibility resolves. Remove and
+  // insert in the same synchronous turn, so the MutationObserver never sees
+  // an empty state that schedules another refresh.
+  let badge: HTMLElement;
+  let spaceAfterIcon: boolean;
+  refreshInFlightHref = href;
+  try {
+    const visibility = await getRepositoryVisibility(repo);
+    if (!isCurrent()) {
+      return;
+    }
+    if (visibility !== 'public') {
+      if (visibility === 'private') {
+        notPublicHref = href;
+      }
+      removeBadge();
+      return;
+    }
+
+    const placement = findBadgePlacement(repo);
+    if (!placement) {
+      return;
+    }
+
+    removeBadge();
+    // The React sidebar puts the label directly after the icon's margin.
+    spaceAfterIcon = placement.mode !== 'desktop-react-sidebar';
+    badge = insertBadge(placement, 'StarScout checking', null, spaceAfterIcon);
+    document.getElementById(BADGE_ID)!.dataset.starscoutHref = href;
+  } finally {
+    if (refreshInFlightHref === href) {
+      refreshInFlightHref = null;
+    }
+  }
 
   try {
     const result = await fetchStarIntegrity(repo);
-    if (!badge.isConnected) {
+    if (!isCurrent() || !badge.isConnected) {
       return;
     }
     updateBadgeText(badge, formatBadgeText(result), result.suspectedNonLegitPercent, spaceAfterIcon);
@@ -118,7 +164,7 @@ async function refreshBadge() {
     installPopoverInteractions(badge, result);
   } catch (error) {
     console.warn('[StarScout] API request failed', error);
-    if (!badge.isConnected) {
+    if (!isCurrent() || !badge.isConnected) {
       return;
     }
     updateBadgeText(badge, 'StarScout: unavailable', null, spaceAfterIcon);
@@ -155,23 +201,29 @@ async function getRepositoryVisibility(repo: GitHubRepo): Promise<RepositoryVisi
     return fromPage;
   }
 
+  // Ask the GitHub API only on a page that is a repository page for this URL.
+  // This skips stale metadata during SPA navigation and two-segment pages
+  // that are not repositories, such as /settings/profile.
+  const repositoryNwo = getMetaContent('octolytics-dimension-repository_nwo')?.toLowerCase();
+  if ((repositoryNwo && repositoryNwo !== repoKey(repo)) || !hasVisiblePlacement(repo)) {
+    return 'pending';
+  }
+
   return getVisibilityFromGitHubApi(repo);
+}
+
+function getMetaContent(name: string): string | undefined {
+  return document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content.trim();
 }
 
 // GitHub omits the repository_public meta tag for logged-in users.
 function getVisibilityFromMeta(repo: GitHubRepo): RepositoryVisibility | null {
-  const repositoryNwo = document
-    .querySelector<HTMLMetaElement>('meta[name="octolytics-dimension-repository_nwo"]')
-    ?.content.trim()
-    .toLowerCase();
+  const repositoryNwo = getMetaContent('octolytics-dimension-repository_nwo')?.toLowerCase();
   if (repositoryNwo !== repoKey(repo)) {
     return null;
   }
 
-  const repositoryPublic = document
-    .querySelector<HTMLMetaElement>('meta[name="octolytics-dimension-repository_public"]')
-    ?.content.trim()
-    .toLowerCase();
+  const repositoryPublic = getMetaContent('octolytics-dimension-repository_public')?.toLowerCase();
   if (repositoryPublic === 'true') {
     return 'public';
   }
@@ -185,9 +237,7 @@ function getVisibilityFromMeta(repo: GitHubRepo): RepositoryVisibility | null {
 // {"id":…,"name":"repo","ownerLogin":"owner",…,"public":true,"private":false}.
 function getVisibilityFromEmbeddedData(repo: GitHubRepo): RepositoryVisibility | null {
   const expectedRepo = repoKey(repo);
-  const repositoryId = document
-    .querySelector<HTMLMetaElement>('meta[name="octolytics-dimension-repository_id"]')
-    ?.content.trim();
+  const repositoryId = getMetaContent('octolytics-dimension-repository_id');
   const scripts = document.querySelectorAll<HTMLScriptElement>(
     'script[type="application/json"][data-target$="embeddedData"]',
   );
@@ -249,7 +299,8 @@ function findRepoVisibilityObject(
 }
 
 // Last resort: an anonymous GitHub REST API request. It sends no cookies, so a
-// private repository returns 404 and stays 'unknown'.
+// private repository returns 404, which is cached as 'private' for the page
+// session. Only an inconclusive result is retried.
 function getVisibilityFromGitHubApi(repo: GitHubRepo): Promise<RepositoryVisibility> {
   const key = repoKey(repo);
   const cached = visibilityCache.get(key);
@@ -261,13 +312,18 @@ function getVisibilityFromGitHubApi(repo: GitHubRepo): Promise<RepositoryVisibil
   visibilityCache.set(key, { result, expiresAt: Number.POSITIVE_INFINITY });
   void result.then((visibility) => {
     if (visibility === 'unknown') {
-      visibilityCache.set(key, { result, expiresAt: Date.now() + UNKNOWN_VISIBILITY_RETRY_MS });
+      const retryAt = Math.max(Date.now() + UNKNOWN_VISIBILITY_RETRY_MS, githubApiRateLimitedUntil);
+      visibilityCache.set(key, { result, expiresAt: retryAt });
     }
   });
   return result;
 }
 
 async function requestVisibilityFromGitHubApi(repo: GitHubRepo): Promise<RepositoryVisibility> {
+  if (Date.now() < githubApiRateLimitedUntil) {
+    return 'unknown';
+  }
+
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), GITHUB_API_TIMEOUT_MS);
   try {
@@ -279,6 +335,13 @@ async function requestVisibilityFromGitHubApi(repo: GitHubRepo): Promise<Reposit
         signal: controller.signal,
       },
     );
+    if (response.status === 404) {
+      return 'private';
+    }
+    if (response.status === 403 || response.status === 429) {
+      recordGitHubApiRateLimit(response);
+      return 'unknown';
+    }
     if (!response.ok) {
       return 'unknown';
     }
@@ -294,6 +357,24 @@ async function requestVisibilityFromGitHubApi(repo: GitHubRepo): Promise<Reposit
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+// The anonymous limit is per IP address. After a 403 or 429, stop all GitHub
+// API requests until GitHub says the limit resets.
+function recordGitHubApiRateLimit(response: Response): void {
+  const retryAfterSeconds = Number(response.headers.get('Retry-After'));
+  const resetEpochSeconds = Number(response.headers.get('X-RateLimit-Reset'));
+  let until = 0;
+  if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+    until = Date.now() + retryAfterSeconds * 1000;
+  } else if (
+    response.headers.get('X-RateLimit-Remaining') === '0' &&
+    Number.isFinite(resetEpochSeconds) &&
+    resetEpochSeconds > 0
+  ) {
+    until = resetEpochSeconds * 1000;
+  }
+  githubApiRateLimitedUntil = Math.max(githubApiRateLimitedUntil, until);
 }
 
 function getVisibilityFromHeader(repo: GitHubRepo): RepositoryVisibility | null {
