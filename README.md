@@ -65,6 +65,11 @@ Repository map:
 ## Privacy Posture
 
 - Sends only the public `owner/repo` identifier to the backend.
+- Sends nothing for a repository unless it is confirmed public. When the GitHub
+  page does not say whether a repository is public (for example, when you are
+  logged in), the extension asks GitHub's REST API
+  (`https://api.github.com/repos/<owner>/<repo>`) without cookies or
+  credentials. This request goes to GitHub only.
 - Does not send user identity, GitHub credentials, extension-specific user IDs,
   or private repository names or contents.
 - Does not show actor-level suspected stargazer evidence.

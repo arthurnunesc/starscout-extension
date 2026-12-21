@@ -79,6 +79,11 @@ normal external attribution link, not executable code.
 - **Do you sell user data?** No.
 - **Do you use user data for purposes other than the extension's single purpose?**
   No.
+- **Does the extension contact other services?** When the GitHub page does not
+  say whether a repository is public, the content script sends an anonymous
+  request (no cookies or credentials) for that `owner/repo` to GitHub's own REST
+  API at `https://api.github.com`. Nothing is sent to StarScout unless GitHub
+  confirms that the repository is public.
 - **Do you transfer user data to third parties?** The service does not sell user
   data or share account identity. The backend tries to query GitHub for public
   repository metadata needed to provide the feature.
