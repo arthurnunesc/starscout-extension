@@ -137,9 +137,12 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
             "logging": log_limits,
             "pull_policy": "never",
         }
+    # Use the environment built into the image. A plain `uv run` rebuilds the
+    # project at startup, which needs package downloads the internal network blocks.
     python_cmd = [
         "uv",
         "run",
+        "--no-sync",
         "--no-dev",
         "uvicorn",
         "starscout_api.main:app",
@@ -153,6 +156,7 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
         "CMD",
         "uv",
         "run",
+        "--no-sync",
         "--no-dev",
         "python",
         "-c",
