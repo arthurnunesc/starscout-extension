@@ -2,10 +2,10 @@
 
 ## Overview
 
-The candidate uses the Rust API and Postgres. The `import` profile adds the
-unchanged Python importer and its MongoDB source. Do not use these instructions
-to replace an existing service until the [migration gates](../plans/rust-api-results.md)
-pass.
+The service runs the Rust API and Postgres. The Rust API has served production since
+2026-12-21 ([results](../plans/rust-api-results.md)). The `import` profile adds the
+unchanged Python importer and its MongoDB source. MongoDB is needed only for
+imports and can stay stopped otherwise.
 
 ## Environment
 
@@ -25,15 +25,20 @@ Important variables:
 - `STARSCOUT_REPO_INTEGRITY_RATE_LIMIT_PER_MINUTE` controls public API abuse protection.
 - `STARSCOUT_LOG_LEVEL` controls Rust log verbosity. Use `debug` for per-request,
   pool checkout, upstream and cache-event timings.
+- `STARSCOUT_API_IMAGE` selects the API image. In production, pin a verified,
+  locally loaded tag and start with `--no-build`, so Compose never rebuilds it.
 - `STARSCOUT_TRUSTED_PROXIES` defaults to empty. Set it to the verified ingress
-  peers/CIDRs only. Ingress must replace or append the observed client address
+  peers/CIDRs only. If a host proxy reaches the API through the published
+  loopback port, the API sees the Compose network's gateway, not the proxy's
+  loopback address. Trust that gateway (a `/32`) only if the proxy discards
+  client-sent forwarding headers, as Caddy does by default. Ingress must replace or append the observed client address
   to `X-Forwarded-For`; the API walks trusted hops from right to left. It ignores
   the header from untrusted direct peers. Verify ingress before cutover.
 
 ## Start Services
 
 ```sh
-docker compose --env-file .env -f infra/docker-compose.yml up -d postgres api
+docker compose --env-file .env -f infra/docker-compose.yml up -d --no-build postgres api
 ```
 
 Check service health:
@@ -183,6 +188,15 @@ Expected response summary:
 The extension type-check passes with `pnpm compile`. Browser display
 verification still requires loading the development extension and checking the
 badge and popover manually against the backend under test.
+
+## Rollback To A Python Image
+
+A rollback must not depend on network access. The Python image's plain
+`uv run` rebuilds the project at startup and needs the package index. For a Python
+rollback, pin the previous image by ID and start it with
+`uv run --no-sync --no-dev uvicorn ...`. Use `--no-sync` in its health check too.
+Replace only the `api` service (`up -d --no-deps --no-build --pull never api`).
+Never recreate Postgres or its volume.
 
 ## Restart Behavior
 

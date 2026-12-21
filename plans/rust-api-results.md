@@ -1,9 +1,15 @@
 # Rust API results and deployment handoff
 
-**Not ready for cutover.** No VPS access, production credential or data access,
-production service changes, image publication or deployment. Phase 6 remains
-unstarted. See the [baseline](rust-api-baseline.md) for verified checkout facts
-and the live checks that are still required.
+**Deployed 2026-12-21.** The Rust image built from `b421139` serves production.
+It replaced only the API container; Postgres and its data were unchanged. Before the
+switch, the isolated image rehearsal passed alongside production, and the full CI
+suite passed on `1c536d3`, including parity, faults, importer image and rollback
+rehearsal. After the switch, the public contract checks passed. In a 30-minute
+watch, the server time for analyzed lookups had a median of 42 ms (66 ms max), and
+no check failed. The Rust container used 2.5 MiB of memory; the Python service used 131.5 MiB.
+The owner waived the formal Phase 5 benchmark gate: real traffic is under 100
+requests a day. The previous Python image is kept for a network-independent
+rollback (`uv run --no-sync`). The rest of this document is the pre-deployment record.
 
 ## Candidate and current evidence
 
