@@ -31,10 +31,20 @@ build the candidate. No candidate image ID or digest was produced here.
   Rust API and a synthetic GitHub page. Analyzed and missing badges and
   popovers passed. The installed Store build against live ingress is still
   a cutover check.
-- **Image/rehearsal gate blocked:** Compose configuration parsed with the safe
-  env example. No Docker service was available to build or start the images,
-  check the final runtime user, or prove cutover/rollback container and volume
-  identities. The first `images --check-cleanup` attempt stopped before startup.
+- **Parallel image rehearsal passed on the production server (2026-12-21):**
+  runner commit `8914c77`, images built in private CI from `b421139` for
+  `linux/amd64`. The bounded prebuilt run started test Postgres and Python,
+  replaced only the test API with Rust (non-root, readiness, contract smoke,
+  docs `HEAD`, cache write), confirmed the full cache row survived a Rust
+  restart, rolled back to Python, which read the Rust row, and kept the test
+  Postgres container, volume and network identities. Runner cleanup passed. Live
+  health stayed `healthy` throughout (checked every 15 s). Python served all
+  public traffic. The two earlier attempts failed safely and were fixed:
+  internal networks publish no host ports (`049adf7`: probe the internal
+  bridge), and `uv run` rebuilds the project at startup and needs the package
+  index (`8914c77`: `--no-sync`). This is smoke and rollback-mechanics
+  evidence, not full parity, the importer image check or performance evidence.
+  The Python image here is the checkout baseline, not the live rollback image.
 - **Cleanup:** Disposable local Postgres and child services were stopped and
   run directories removed after both successful and failed test runs.
   Docker-side cleanup is not validated here.

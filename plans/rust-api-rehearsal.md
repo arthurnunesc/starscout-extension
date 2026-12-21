@@ -117,11 +117,18 @@ Before any real cutover, the owner must separately approve the release and
 window. Complete the [live baseline checks](rust-api-baseline.md#live-facts-the-deployment-agent-must-confirm)
 and reconcile any deployed contract or schema drift. Pin the exact running
 Python image by ID and preserve its effective command, health check, limits,
-proxy settings and environment. Review standalone candidate and rollback
+proxy settings and environment. The image's default `uv run` command rebuilds
+the project at every start and needs the package index. Do not let rollback
+depend on the network: confirm the live command and health check, and use
+`uv run --no-sync` (or the venv's `uvicorn`) in the rollback configuration.
+Before cutover, prove the pinned live image starts and serves `/health` with
+no network access. Review standalone candidate and rollback
 Compose files with no API build entries, preserving live project identity,
 file order where applicable, env inputs, ports and networks. Render and check
 both without logging secrets. Pin the Rust commit, platform and image ID or
-digest; use the same release image for the final rehearsal, benchmark and
+digest. On Docker 29 with the containerd image store, the daemon's image ID is
+not the config digest; verify loaded images by their full layer list and pin
+the ID the daemon reports; use the same release image for the final rehearsal, benchmark and
 cutover. Record test-only settings, including the fixture DSN and GitHub
 stub, disabled rate limiting for the rehearsal and throughput tests, and
 the shared-host rehearsal resource limits. Test the intended live settings
