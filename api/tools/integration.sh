@@ -86,6 +86,7 @@ compose=(docker compose -p "$project" --project-directory "$run" --env-file "$ru
          -f "$root/infra/docker-compose.test.yml")
 if $prebuilt; then compose+=(-f "$root/infra/docker-compose.rehearsal.yml"); fi
 db_id=
+db_host=127.0.0.1
 volume=
 child=
 started=false
@@ -216,11 +217,19 @@ else
     [[ $(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "org.starscout.purpose"}}' "$db_id") == "$project/disposable-api-test" ]]
     [[ $(docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}/{{index .Labels "org.starscout.purpose"}}' "$volume") == "$project/disposable-api-test" ]]
     echo "Disposable Postgres: $db_id; volume: $volume"
-    binding=$("${compose[@]}" port postgres 5432)
-    [[ $binding =~ ^127\.0\.0\.1:([0-9]+)$ ]]
-    port=${BASH_REMATCH[1]}
+    if $prebuilt; then
+        # Docker publishes no host ports on internal networks. The host reaches
+        # the fixture directly on the project's internal bridge instead.
+        db_host=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${project}_default\").IPAddress}}" "$db_id")
+        [[ $db_host =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { echo "No internal fixture address: '$db_host'" >&2; exit 2; }
+        port=5432
+    else
+        binding=$("${compose[@]}" port postgres 5432)
+        [[ $binding =~ ^127\.0\.0\.1:([0-9]+)$ ]] || { echo "Unexpected fixture binding: '$binding'" >&2; exit 2; }
+        port=${BASH_REMATCH[1]}
+    fi
 fi
-export TEST_POSTGRES_DSN="postgresql://postgres:$FIXTURE_PASSWORD@127.0.0.1:$port/$TEST_POSTGRES_DB?connect_timeout=3"
+export TEST_POSTGRES_DSN="postgresql://postgres:$FIXTURE_PASSWORD@$db_host:$port/$TEST_POSTGRES_DB?connect_timeout=3"
 export STARSCOUT_DATABASE_URL="$TEST_POSTGRES_DSN"
 "$python" "$root/api/tools/owned_db.py"
 

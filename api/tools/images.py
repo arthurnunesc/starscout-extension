@@ -228,9 +228,21 @@ HTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
                 raise RuntimeError("Rehearsal service resource limits did not match")
 
     def smoke(path, repo="cold"):
-        binding = compose(path, "port", "api", "8000", capture=True).strip()
-        if not re.fullmatch(r"127\.0\.0\.1:\d+", binding):
-            raise RuntimeError("API is not bound to loopback")
+        if prebuilt:
+            # Internal networks publish no host ports; probe the project bridge.
+            networks = inspect("container", api_id(path))["NetworkSettings"]["Networks"]
+            if list(networks) != [f"{project}_default"]:
+                raise RuntimeError("API is not attached only to the internal network")
+            if not inspect("network", f"{project}_default")["Internal"]:
+                raise RuntimeError("API network is not internal")
+            address = networks[f"{project}_default"]["IPAddress"]
+            if not re.fullmatch(r"\d+(\.\d+){3}", address):
+                raise RuntimeError("API has no internal address")
+            binding = f"{address}:8000"
+        else:
+            binding = compose(path, "port", "api", "8000", capture=True).strip()
+            if not re.fullmatch(r"127\.0\.0\.1:\d+", binding):
+                raise RuntimeError("API is not bound to loopback")
         with httpx.Client(
             base_url="http://" + binding, trust_env=False, timeout=5
         ) as client:
