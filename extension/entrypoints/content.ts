@@ -36,21 +36,48 @@ type BadgePlacement =
   | { mode: 'desktop-border-grid' | 'desktop-react-sidebar'; starStat: HTMLElement }
   | { mode: 'mobile-responsive-meta'; container: HTMLElement; repo: GitHubRepo };
 
-type RepositoryVisibility = 'public' | 'private' | 'unknown';
+// 'pending': the page is not ready to decide (stale SPA metadata, or no star
+// count yet). Retry on a later DOM mutation without asking the GitHub API.
+// 'private': definitely not public, or not visible to an anonymous request.
+// 'unknown': inconclusive (network error, rate limit). Retried later.
+type RepositoryVisibility = 'public' | 'private' | 'unknown' | 'pending';
+
+// Retry an inconclusive GitHub API visibility check only after this delay, so
+// DOM mutations do not cause a request loop.
+const UNKNOWN_VISIBILITY_RETRY_MS = 60_000;
+// A not-public result is rechecked on a later visit after this delay, in case
+// the repository was made public. Repeat checks on the same visit stop earlier,
+// through notPublicHref.
+const PRIVATE_VISIBILITY_RECHECK_MS = 5 * 60_000;
+const GITHUB_API_TIMEOUT_MS = 5_000;
+const STAR_COUNT_TEXT = /^[\d.,]+\s*[kmb]?\s+stars?$/i;
+
+const visibilityCache = new Map<string, { result: Promise<RepositoryVisibility>; expiresAt: number }>();
+const starIntegrityCache = new Map<string, Promise<StarIntegrityResponse>>();
+let githubApiRateLimitedUntil = 0;
+let refreshGeneration = 0;
+let refreshInFlightHref: string | null = null;
+let notPublicHref: string | null = null;
 
 function installBadgeUpdater() {
-  let lastUrl = '';
   let retryTimer: number | undefined;
 
   const update = () => {
-    const repo = parseGitHubRepo(window.location);
-    if (lastUrl === window.location.href && (!repo || document.getElementById(BADGE_ID))) {
+    // Forget a not-public result once the user leaves that URL, also for pages
+    // that are not repositories (such as the repository settings).
+    if (notPublicHref !== null && window.location.href !== notPublicHref) {
+      notPublicHref = null;
+    }
+    // Do not reset a pending timer: frequent DOM mutations would postpone the
+    // refresh forever. refreshBadge() reads the URL and DOM when it runs.
+    if (retryTimer !== undefined || !needsRefresh(window.location.href, parseGitHubRepo(window.location))) {
       return;
     }
 
-    lastUrl = window.location.href;
-    window.clearTimeout(retryTimer);
-    retryTimer = window.setTimeout(() => void refreshBadge(), 150);
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      void refreshBadge();
+    }, 150);
   };
 
   update();
@@ -58,36 +85,105 @@ function installBadgeUpdater() {
     childList: true,
     subtree: true,
   });
+  // GitHub switches between its narrow and wide layouts with CSS only, which
+  // causes no DOM mutation.
+  window.addEventListener('resize', update);
+}
+
+// True when the page does not show the correct badge for this URL. A pending
+// timer re-checks this before it does any work, so a finished refresh is never
+// repeated.
+function needsRefresh(href: string, repo: GitHubRepo | null): boolean {
+  const badge = document.getElementById(BADGE_ID);
+  if (!repo) {
+    return !!badge;
+  }
+  if (notPublicHref === href) {
+    // Remove a badge left from another URL, then stay idle.
+    return !!badge;
+  }
+  if (refreshInFlightHref === href) {
+    return false;
+  }
+  if (!badge || badge.dataset.starscoutHref !== href) {
+    return true;
+  }
+  // A hidden badge sits in a layout copy that GitHub hid after a resize. Move
+  // it only when a visible star count exists, to prevent a loop.
+  return !isVisible(badge) && hasVisiblePlacement(repo);
 }
 
 async function refreshBadge() {
-  removeBadge();
-
+  const href = window.location.href;
   const repo = parseGitHubRepo(window.location);
+  if (!needsRefresh(href, repo)) {
+    return;
+  }
+
+  const generation = ++refreshGeneration;
+  const isCurrent = () => generation === refreshGeneration && window.location.href === href;
+
   if (!repo) {
+    removeBadge();
     return;
   }
-  if (getRepositoryVisibility(repo) !== 'public') {
+  if (notPublicHref === href) {
+    removeBadge();
     return;
+  }
+  if (document.getElementById(BADGE_ID)?.dataset.starscoutHref !== href) {
+    removeBadge();
   }
 
-  const placement = findBadgePlacement(repo);
-  if (!placement) {
-    return;
-  }
+  // Keep the current badge in place while visibility resolves. Remove and
+  // insert in the same synchronous turn, so the MutationObserver never sees
+  // an empty state that schedules another refresh.
+  let badge: HTMLElement;
+  let spaceAfterIcon: boolean;
+  refreshInFlightHref = href;
+  try {
+    const visibility = await getRepositoryVisibility(repo);
+    if (!isCurrent()) {
+      return;
+    }
+    if (visibility !== 'public') {
+      if (visibility === 'private') {
+        notPublicHref = href;
+      }
+      removeBadge();
+      return;
+    }
 
-  // The React sidebar puts the label directly after the icon's margin.
-  const spaceAfterIcon = placement.mode !== 'desktop-react-sidebar';
-  const badge = insertBadge(placement, 'StarScout checking', null, spaceAfterIcon);
+    const placement = findBadgePlacement(repo);
+    if (!placement) {
+      return;
+    }
+
+    removeBadge();
+    // The React sidebar puts the label directly after the icon's margin.
+    spaceAfterIcon = placement.mode !== 'desktop-react-sidebar';
+    badge = insertBadge(placement, 'StarScout checking', null, spaceAfterIcon);
+    document.getElementById(BADGE_ID)!.dataset.starscoutHref = href;
+  } finally {
+    if (refreshInFlightHref === href) {
+      refreshInFlightHref = null;
+    }
+  }
 
   try {
     const result = await fetchStarIntegrity(repo);
+    if (!isCurrent() || !badge.isConnected) {
+      return;
+    }
     updateBadgeText(badge, formatBadgeText(result), result.suspectedNonLegitPercent, spaceAfterIcon);
     badge.title = 'StarScout suspected non-legit stars';
 
     installPopoverInteractions(badge, result);
   } catch (error) {
     console.warn('[StarScout] API request failed', error);
+    if (!isCurrent() || !badge.isConnected) {
+      return;
+    }
     updateBadgeText(badge, 'StarScout: unavailable', null, spaceAfterIcon);
   }
 }
@@ -108,44 +204,225 @@ function parseGitHubRepo(location: Location): GitHubRepo | null {
   return { owner, repo };
 }
 
-function getRepositoryVisibility(repo: GitHubRepo): RepositoryVisibility {
-  const expectedRepo = `${repo.owner}/${repo.repo}`.toLowerCase();
-  const repositoryNwoMeta = document.querySelector<HTMLMetaElement>(
-    'meta[name="octolytics-dimension-repository_nwo"]',
-  );
-  const repositoryNwo = repositoryNwoMeta?.content.trim().toLowerCase();
-  const repositoryPublicMeta = document.querySelector<HTMLMetaElement>(
-    'meta[name="octolytics-dimension-repository_public"]',
-  );
-  const repositoryPublic = repositoryPublicMeta?.content.trim().toLowerCase();
+function repoKey(repo: GitHubRepo): string {
+  return `${repo.owner}/${repo.repo}`.toLowerCase();
+}
 
-  if (repositoryNwo === expectedRepo) {
-    if (repositoryPublic === 'true') {
+// Only public repositories may be sent to the StarScout API. Each source below
+// must positively identify this repository; anything else is 'unknown', and
+// 'unknown' never shows a badge.
+async function getRepositoryVisibility(repo: GitHubRepo): Promise<RepositoryVisibility> {
+  const fromPage =
+    getVisibilityFromMeta(repo) ?? getVisibilityFromEmbeddedData(repo) ?? getVisibilityFromHeader(repo);
+  if (fromPage) {
+    return fromPage;
+  }
+
+  // Ask the GitHub API only on a page that is a repository page for this URL.
+  // This skips stale metadata during SPA navigation and two-segment pages
+  // that are not repositories, such as /settings/profile.
+  const repositoryNwo = getMetaContent('octolytics-dimension-repository_nwo')?.toLowerCase();
+  if ((repositoryNwo && repositoryNwo !== repoKey(repo)) || !hasVisiblePlacement(repo)) {
+    return 'pending';
+  }
+
+  return getVisibilityFromGitHubApi(repo);
+}
+
+function getMetaContent(name: string): string | undefined {
+  return document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content.trim();
+}
+
+// GitHub omits the repository_public meta tag for logged-in users.
+function getVisibilityFromMeta(repo: GitHubRepo): RepositoryVisibility | null {
+  const repositoryNwo = getMetaContent('octolytics-dimension-repository_nwo')?.toLowerCase();
+  if (repositoryNwo !== repoKey(repo)) {
+    return null;
+  }
+
+  const repositoryPublic = getMetaContent('octolytics-dimension-repository_public')?.toLowerCase();
+  if (repositoryPublic === 'true') {
+    return 'public';
+  }
+  if (repositoryPublic === 'false') {
+    return 'private';
+  }
+  return null;
+}
+
+// The logged-out React payload contains
+// {"id":…,"name":"repo","ownerLogin":"owner",…,"public":true,"private":false}.
+function getVisibilityFromEmbeddedData(repo: GitHubRepo): RepositoryVisibility | null {
+  const expectedRepo = repoKey(repo);
+  const repositoryId = getMetaContent('octolytics-dimension-repository_id');
+  const scripts = document.querySelectorAll<HTMLScriptElement>(
+    'script[type="application/json"][data-target$="embeddedData"]',
+  );
+
+  for (const script of scripts) {
+    let data: unknown;
+    try {
+      data = JSON.parse(script.textContent ?? '');
+    } catch {
+      continue;
+    }
+
+    const match = findRepoVisibilityObject(data, expectedRepo, 0);
+    if (!match) {
+      continue;
+    }
+    if (repositoryId && typeof match.id === 'number' && String(match.id) !== repositoryId) {
+      continue;
+    }
+    if (match.public === true && match.private !== true) {
       return 'public';
     }
-    if (repositoryPublic === 'false') {
+    if (match.private === true || match.public === false) {
       return 'private';
     }
-  } else if (repositoryNwo) {
+  }
+
+  return null;
+}
+
+type RepoVisibilityObject = { id?: unknown; public?: unknown; private?: unknown };
+
+function findRepoVisibilityObject(
+  value: unknown,
+  expectedRepo: string,
+  depth: number,
+): RepoVisibilityObject | null {
+  if (depth > 12 || typeof value !== 'object' || value === null) {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.ownerLogin === 'string' &&
+    typeof record.name === 'string' &&
+    `${record.ownerLogin}/${record.name}`.toLowerCase() === expectedRepo &&
+    (typeof record.public === 'boolean' || typeof record.private === 'boolean')
+  ) {
+    return record;
+  }
+
+  for (const child of Object.values(record)) {
+    const match = findRepoVisibilityObject(child, expectedRepo, depth + 1);
+    if (match) {
+      return match;
+    }
+  }
+  return null;
+}
+
+// Last resort: an anonymous GitHub REST API request. It sends no cookies, so a
+// private repository returns 404, which is cached as 'private'.
+function getVisibilityFromGitHubApi(repo: GitHubRepo): Promise<RepositoryVisibility> {
+  const key = repoKey(repo);
+  const cached = visibilityCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.result;
+  }
+
+  const result = requestVisibilityFromGitHubApi(repo);
+  visibilityCache.set(key, { result, expiresAt: Number.POSITIVE_INFINITY });
+  void result.then((visibility) => {
+    if (visibility === 'unknown') {
+      const retryAt = Math.max(Date.now() + UNKNOWN_VISIBILITY_RETRY_MS, githubApiRateLimitedUntil);
+      visibilityCache.set(key, { result, expiresAt: retryAt });
+    } else if (visibility === 'private') {
+      visibilityCache.set(key, { result, expiresAt: Date.now() + PRIVATE_VISIBILITY_RECHECK_MS });
+    }
+  });
+  return result;
+}
+
+async function requestVisibilityFromGitHubApi(repo: GitHubRepo): Promise<RepositoryVisibility> {
+  if (Date.now() < githubApiRateLimitedUntil) {
     return 'unknown';
   }
 
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), GITHUB_API_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}`,
+      {
+        credentials: 'omit',
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: controller.signal,
+      },
+    );
+    if (response.status === 404) {
+      return 'private';
+    }
+    if (response.status === 403 || response.status === 429) {
+      recordGitHubApiRateLimit(response);
+      return 'unknown';
+    }
+    if (!response.ok) {
+      return 'unknown';
+    }
+
+    const data: { private?: unknown; visibility?: unknown } = await response.json();
+    if (data.private === false && (data.visibility === undefined || data.visibility === 'public')) {
+      return 'public';
+    }
+    return data.private === true ? 'private' : 'unknown';
+  } catch (error) {
+    console.warn('[StarScout] GitHub visibility check failed', error);
+    return 'unknown';
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+// The anonymous limit is per IP address. After a 403 or 429, stop all GitHub
+// API requests until GitHub says the limit resets.
+function recordGitHubApiRateLimit(response: Response): void {
+  const now = Date.now();
+  const retryAfter = response.headers.get('Retry-After')?.trim() ?? '';
+  const retryAfterSeconds = Number(retryAfter);
+  const retryAfterDate =
+    retryAfter && !Number.isFinite(retryAfterSeconds) ? Date.parse(retryAfter) : Number.NaN;
+  const resetEpochSeconds = Number(response.headers.get('X-RateLimit-Reset'));
+  let until = 0;
+  if (retryAfter && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+    until = now + retryAfterSeconds * 1000;
+  } else if (Number.isFinite(retryAfterDate) && retryAfterDate > now) {
+    until = retryAfterDate;
+  } else if (
+    response.headers.get('X-RateLimit-Remaining') === '0' &&
+    Number.isFinite(resetEpochSeconds) &&
+    resetEpochSeconds * 1000 > now
+  ) {
+    until = resetEpochSeconds * 1000;
+  }
+  if (response.status === 429 && until <= now) {
+    // A secondary rate limit can come without a usable future reset time.
+    until = now + UNKNOWN_VISIBILITY_RETRY_MS;
+  }
+  githubApiRateLimitedUntil = Math.max(githubApiRateLimitedUntil, until);
+}
+
+function getVisibilityFromHeader(repo: GitHubRepo): RepositoryVisibility | null {
+  const expectedRepo = repoKey(repo);
   const repoHeader = document.getElementById('repository-container-header');
   if (!repoHeader || !repoHeaderMatches(repoHeader, expectedRepo)) {
-    return 'unknown';
+    return null;
   }
 
   const labels = Array.from(repoHeader.querySelectorAll<HTMLElement>('.Label')).map((element) =>
     element.textContent?.trim().toLowerCase(),
   );
-  if (labels.includes('public')) {
-    return 'public';
-  }
   if (labels.includes('private')) {
     return 'private';
   }
+  if (labels.includes('public')) {
+    return 'public';
+  }
 
-  return 'unknown';
+  return null;
 }
 
 function repoHeaderMatches(repoHeader: HTMLElement, expectedRepo: string): boolean {
@@ -176,12 +453,17 @@ function findResponsiveMetaContainer(): HTMLElement | null {
   );
 }
 
+function stargazersLinkSelector(repo: GitHubRepo): string {
+  // GitHub URLs are case-insensitive, so match the link in any letter case.
+  return `a[href="/${CSS.escape(repo.owner)}/${CSS.escape(repo.repo)}/stargazers" i]`;
+}
+
 function findBorderGridStarStat(repo: GitHubRepo): HTMLElement | null {
   const borderGridRows = document.querySelectorAll<HTMLElement>('.BorderGrid-row');
   for (const row of borderGridRows) {
-    const starLink = row.querySelector<HTMLElement>(`a[href="/${repo.owner}/${repo.repo}/stargazers"]`);
+    const starLink = row.querySelector<HTMLElement>(stargazersLinkSelector(repo));
     const stat = starLink?.closest<HTMLElement>('.mt-2, li, div');
-    if (stat) {
+    if (stat && isVisible(stat)) {
       return stat;
     }
   }
@@ -189,23 +471,19 @@ function findBorderGridStarStat(repo: GitHubRepo): HTMLElement | null {
   return null;
 }
 
+// GitHub can render both a narrow and a wide sidebar, and hides one with CSS.
+// Every sidebar lookup uses only the visible copy.
 function findSidebarBadgePlacement(repo: GitHubRepo): BadgePlacement | null {
-  const links = document.querySelectorAll<HTMLElement>(
-    `a[href="/${repo.owner}/${repo.repo}/stargazers"]`,
-  );
-
+  const links = document.querySelectorAll<HTMLElement>(stargazersLinkSelector(repo));
   for (const link of links) {
     const stat = link.closest<HTMLElement>('.mt-2');
-    if (stat && !stat.closest('#repository-details-container')) {
+    if (stat && !stat.closest('#repository-details-container') && isVisible(stat)) {
       return { mode: 'desktop-border-grid', starStat: stat };
     }
   }
 
   // GitHub's React sidebar renders stars as a span instead of a stargazers link.
-  // It can render both narrow and wide sidebars, so use only the visible copy.
-  const starIcons = document.querySelectorAll<SVGElement>(
-    'main .mt-2 > span > svg.octicon-star',
-  );
+  const starIcons = document.querySelectorAll<SVGElement>('main .mt-2 > span > svg.octicon-star');
   for (const icon of starIcons) {
     const stat = icon.closest<HTMLElement>('.mt-2');
     if (stat && stat.querySelector('strong') && isVisible(stat)) {
@@ -213,7 +491,29 @@ function findSidebarBadgePlacement(repo: GitHubRepo): BadgePlacement | null {
     }
   }
 
+  // Fallback that does not depend on icons or hashed class names: a sidebar
+  // item whose whole text is "<count> stars", such as "52.3k stars".
+  const candidates = document.querySelectorAll<HTMLElement>('main .mt-2, main [class*="insightItem"]');
+  for (const stat of candidates) {
+    if (
+      stat.querySelector('strong') &&
+      STAR_COUNT_TEXT.test(stat.textContent?.trim() ?? '') &&
+      !stat.closest(`#${BADGE_ID}`) &&
+      isVisible(stat)
+    ) {
+      return { mode: 'desktop-react-sidebar', starStat: stat };
+    }
+  }
+
   return null;
+}
+
+function hasVisiblePlacement(repo: GitHubRepo): boolean {
+  const placement = findBadgePlacement(repo);
+  if (!placement) {
+    return false;
+  }
+  return isVisible(placement.mode === 'mobile-responsive-meta' ? placement.container : placement.starStat);
 }
 
 function isVisible(element: HTMLElement): boolean {
@@ -271,7 +571,7 @@ function insertBadge(
 
   // Insert between Stars and Forks
   const starsLink = placement.container.querySelector<HTMLElement>(
-    `a[href="/${placement.repo.owner}/${placement.repo.repo}/stargazers"]`,
+    stargazersLinkSelector(placement.repo),
   );
   if (starsLink) {
     starsLink.insertAdjacentElement('afterend', badge);
@@ -348,7 +648,22 @@ function removeBadge() {
   removePopover();
 }
 
-async function fetchStarIntegrity(repo: GitHubRepo): Promise<StarIntegrityResponse> {
+// Cache per repo so that moving the badge after a resize sends no new request.
+// A failed request is not cached.
+function fetchStarIntegrity(repo: GitHubRepo): Promise<StarIntegrityResponse> {
+  const key = repoKey(repo);
+  const cached = starIntegrityCache.get(key);
+  if (cached) {
+    return cached;
+  }
+
+  const result = requestStarIntegrity(repo);
+  starIntegrityCache.set(key, result);
+  result.catch(() => starIntegrityCache.delete(key));
+  return result;
+}
+
+async function requestStarIntegrity(repo: GitHubRepo): Promise<StarIntegrityResponse> {
   const response = await fetch(
     `${API_BASE_URL}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}/star-integrity`,
     { headers: { Accept: 'application/json' } },
