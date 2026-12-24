@@ -520,6 +520,14 @@ function isVisible(element: HTMLElement): boolean {
   return !!(element.offsetWidth || element.offsetHeight || element.getClientRects().length);
 }
 
+// Match the neighboring sidebar stats (stars, watching, forks). Logged-in
+// React pages do not always load the Primer Link--muted styles, and the badge
+// then falls back to the blue link color. Inline styles do not depend on them.
+function applyMutedLinkStyle(badge: HTMLElement): void {
+  badge.style.color = 'var(--fgColor-muted, var(--color-fg-muted, #59636e))';
+  badge.style.textDecoration = 'none';
+}
+
 function percentColor(percent: number | null): string {
   if (percent === null) return '';
   if (percent < 20) return 'color:var(--color-fg-success, #1a7f37)';
@@ -548,11 +556,12 @@ function insertBadge(
   const badge = document.createElement('a');
   badge.id = BADGE_ID;
   badge.className = 'Link--secondary no-underline d-block mr-2';
+  applyMutedLinkStyle(badge);
   badge.role = 'listitem';
   badge.href = '#';
 
   // Search icon SVG
-  badge.innerHTML = `<svg aria-hidden="true" height="16" viewBox="0 0 16 16" version="1.1" width="16" data-view-component="true" class="octicon octicon-search mr-1 tmp-mr-1">
+  badge.innerHTML = `<svg aria-hidden="true" height="16" viewBox="0 0 16 16" version="1.1" width="16" fill="currentColor" data-view-component="true" class="octicon octicon-search mr-1 tmp-mr-1">
     <path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"></path>
   </svg>`;
   if (spaceAfterIcon) badge.append(' ');
@@ -590,10 +599,11 @@ function createDesktopBadge(
   const badge = document.createElement('a');
   badge.setAttribute('data-view-component', 'true');
   badge.className = 'Link Link--muted';
+  applyMutedLinkStyle(badge);
   badge.href = '#';
 
   // Search icon SVG
-  badge.innerHTML = `<svg aria-hidden="true" height="16" viewBox="0 0 16 16" version="1.1" width="16" data-view-component="true" class="octicon octicon-search mr-2 tmp-mr-2">
+  badge.innerHTML = `<svg aria-hidden="true" height="16" viewBox="0 0 16 16" version="1.1" width="16" fill="currentColor" data-view-component="true" class="octicon octicon-search mr-2 tmp-mr-2">
     <path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"></path>
   </svg>`;
   if (spaceAfterIcon) badge.append(' ');
