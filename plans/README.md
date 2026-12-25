@@ -5,7 +5,7 @@
 | Plan | Priority | Dependencies | Status |
 | --- | --- | --- | --- |
 | [001: Rust API migration](001-rust-api-migration.md) | P1 | None; execute its phases in order | Deployed 2026-12-21; [results](rust-api-results.md) |
-| [002: Aggregate API usage stats](002-aggregate-api-usage-stats.md) | P2 | None; update the implementation steps if Plan 001 replaces FastAPI first | TODO |
+| [002: Aggregate API usage stats](002-aggregate-api-usage-stats.md) | P2 | None; updated for the Rust API | Implemented and tested locally; not deployed or enabled. [Operator checklist](../docs/deployment.md#checklist-before-you-enable-metrics) pending |
 
 The Rust plan was drafted against `893adda` and reviewed against `0fe2e95`. It includes compatibility tests, a bounded runtime, performance gates, and an API-only rollout with rollback. Live VPS facts still need confirmation.
 
