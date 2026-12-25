@@ -9,7 +9,7 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct Integrity {
     repo: String,
-    analyzed: bool,
+    pub analyzed: bool,
     github_repo_id: Option<i64>,
     current_stars: Option<i64>,
     suspected_non_legit_stars: Option<i64>,

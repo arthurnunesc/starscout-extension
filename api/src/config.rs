@@ -11,6 +11,7 @@ pub struct Config {
     pub docs: bool,
     pub dsn: String,
     pub token: Option<String>,
+    pub metrics_token: Option<String>,
     pub github_base: reqwest::Url,
     pub github_ca_file: Option<String>,
     pub cache_ttl: i64,
@@ -97,6 +98,17 @@ impl Config {
                 "Invalid STARSCOUT_GITHUB_BASE_URL (HTTPS required except loopback)".into(),
             );
         }
+        let metrics_token = get("STARSCOUT_METRICS_SCRAPE_TOKEN").filter(|s| !s.trim().is_empty());
+        // Refuse a token that is easy to guess or cannot be sent as a bearer value.
+        if metrics_token
+            .as_ref()
+            .is_some_and(|t| t.len() < 32 || !t.bytes().all(|b| b.is_ascii_graphic()))
+        {
+            return Err(
+                "Invalid STARSCOUT_METRICS_SCRAPE_TOKEN (32 or more visible ASCII characters)"
+                    .into(),
+            );
+        }
         let cfg = Self {
             name: val("APP_NAME", "StarScout API"),
             version: val("APP_VERSION", "0.1.0"),
@@ -105,6 +117,7 @@ impl Config {
                 .filter(|s| !s.trim().is_empty())
                 .ok_or("STARSCOUT_DATABASE_URL is required")?,
             token: get("STARSCOUT_GITHUB_TOKEN").filter(|s| !s.trim().is_empty()),
+            metrics_token,
             github_base,
             github_ca_file,
             cache_ttl: parse!("GITHUB_REPO_CACHE_TTL_SECONDS", "3600", i64),
