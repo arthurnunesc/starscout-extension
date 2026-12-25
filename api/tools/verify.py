@@ -19,6 +19,20 @@ import psycopg
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "api/tests/fixtures/wire.json"
+SCRAPE_TOKEN = "synthetic-scrape-token-0123456789abcdef"
+LE = (
+    "0.01",
+    "0.025",
+    "0.05",
+    "0.1",
+    "0.25",
+    "0.5",
+    "1.0",
+    "2.5",
+    "5.0",
+    "10.0",
+    "+Inf",
+)
 sys.path.insert(0, str(ROOT / "backend/src"))
 from starscout_api.persistence.postgres.schema import SCHEMA_SQL  # noqa: E402
 from owned_db import assert_owner  # noqa: E402
@@ -185,7 +199,7 @@ def free_port():
 
 
 @contextmanager
-def server(command, env, port):
+def server(command, env, port, ready="/health"):
     with tempfile.TemporaryFile() as log:
         process = subprocess.Popen(command, env=env, stdout=log, stderr=log)
         try:
@@ -196,7 +210,7 @@ def server(command, env, port):
                     )
                 try:
                     response = httpx.get(
-                        f"http://127.0.0.1:{port}/health", timeout=0.2, trust_env=False
+                        f"http://127.0.0.1:{port}{ready}", timeout=0.2, trust_env=False
                     )
                     if response.status_code == 200:
                         break
@@ -301,7 +315,7 @@ def check_docs_methods(client, enabled):
                 assert "Allow" not in response.headers, path
 
 
-def run(binary=None, reference="reference.py", tls=None):
+def run(binary=None, reference="reference.py", tls=None, extra_env=()):
     seed()
     stub = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
     if tls:
@@ -319,6 +333,7 @@ def run(binary=None, reference="reference.py", tls=None):
         STARSCOUT_HOST="127.0.0.1",
         STARSCOUT_PORT=str(port),
     )
+    env.update(extra_env)
     if tls:
         env["STARSCOUT_GITHUB_BASE_URL"] = f"https://127.0.0.1:{stub.server_port}"
         env["STARSCOUT_TEST_GITHUB_CA_FILE"] = str(tls[1])
@@ -586,6 +601,97 @@ def rust_faults(binary):
         stub.server_close()
 
 
+def usage_series(requests=(), results=()):
+    """All fixed series. None marks a bucket count that depends on timing."""
+    prefix = "starscout_star_integrity_"
+    series = {
+        f'{prefix}requests_total{{status_group="{group}"}}': 0
+        for group in ("2xx", "3xx", "4xx", "429", "5xx")
+    }
+    series |= {
+        f'{prefix}results_total{{outcome="{outcome}"}}': 0
+        for outcome in ("analyzed", "not_analyzed")
+    }
+    for group, count in dict(requests).items():
+        series[f'{prefix}requests_total{{status_group="{group}"}}'] = count
+    for outcome, count in dict(results).items():
+        series[f'{prefix}results_total{{outcome="{outcome}"}}'] = count
+    # The slowest fixture lookup is far below the last finite bound.
+    total = sum(dict(results).values())
+    for le in LE:
+        name = f'{prefix}response_start_seconds_bucket_total{{le="{le}"}}'
+        series[name] = total if le in ("10.0", "+Inf") else None
+    return series
+
+
+def assert_usage(text, expected):
+    lines = [line for line in text.splitlines() if not line.startswith("#")]
+    # Exactly two fields: no timestamps or exemplars.
+    actual = {name: int(value) for name, value in (line.split(" ") for line in lines)}
+    assert len(actual) == len(lines) and actual.keys() == expected.keys(), text
+    for name, value in expected.items():
+        assert value is None or actual[name] == value, (name, value, text)
+    buckets = [value for name, value in actual.items() if "_bucket_total" in name]
+    assert buckets == sorted(buckets), text
+
+
+def rust_metrics(binary):
+    seed()
+    port = free_port()
+    env = os.environ | {
+        "STARSCOUT_GITHUB_TOKEN": "",
+        "STARSCOUT_HOST": "127.0.0.1",
+        "STARSCOUT_PORT": str(port),
+        # Fail closed: these lookups use only synthetic cache rows.
+        "STARSCOUT_GITHUB_BASE_URL": f"http://127.0.0.1:{free_port()}",
+        "STARSCOUT_REPO_INTEGRITY_RATE_LIMIT_PER_MINUTE": "4",
+        "STARSCOUT_METRICS_SCRAPE_TOKEN": SCRAPE_TOKEN,
+    }
+    auth = {"Authorization": f"Bearer {SCRAPE_TOKEN}"}
+    fresh = "/repos/Owner/fresh/star-integrity"
+    with (
+        server([str(binary)], env, port),
+        httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client,
+    ):
+
+        def scrape():
+            response = client.get("/internal/metrics", headers=auth)
+            assert response.status_code == 200
+            assert response.headers["Cache-Control"] == "no-store"
+            assert response.headers["Content-Type"].startswith("text/plain; version=")
+            return response.text
+
+        assert_usage(scrape(), usage_series())
+        response = client.get(
+            fresh + "?q=query-canary", headers={"User-Agent": "agent-canary"}
+        )
+        assert response.json()["analyzed"] is True
+        response = client.get("/repos/owner-canary/repo-canary/star-integrity")
+        assert response.json()["analyzed"] is False
+        assert client.get("/repos/bad%20owner/repo/star-integrity").status_code == 422
+        with owned_connection() as c:
+            c.execute("ALTER TABLE repo_aggregates RENAME TO fixture_offline")
+        unavailable(client.get(fresh))
+        with owned_connection() as c:
+            c.execute("ALTER TABLE fixture_offline RENAME TO repo_aggregates")
+        assert client.get(fresh).status_code == 429
+        assert "/internal" not in client.get("/openapi.json").text
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            for method in ("GET", "OPTIONS"):
+                response = client.request(method, "/internal/metrics", headers=headers)
+                assert response.status_code == 404 and "Allow" not in response.headers
+        text = scrape()
+        assert_usage(
+            text,
+            usage_series(
+                {"2xx": 2, "4xx": 1, "429": 1, "5xx": 1},
+                {"analyzed": 1, "not_analyzed": 1},
+            ),
+        )
+        for canary in ("canary", "Owner", "127.0.0.1", SCRAPE_TOKEN):
+            assert canary not in text
+
+
 def assert_matches(actual, expected, candidate):
     if actual == expected:
         return
@@ -645,6 +751,13 @@ def main():
     if args.mode != "reference":
         assert_matches(run(args.rust, tls=tls), rust_expected(expected), "Rust")
     if args.mode == "all":
+        enabled = {"STARSCOUT_METRICS_SCRAPE_TOKEN": SCRAPE_TOKEN}
+        assert_matches(
+            run(args.rust, extra_env=enabled),
+            rust_expected(expected),
+            "Rust with metrics",
+        )
+        rust_metrics(args.rust)
         rust_faults(args.rust)
     if args.mode == "comparators":
         assert_matches(run(reference="pooled.py", tls=tls), expected, "Pooled Python")

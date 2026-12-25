@@ -1,0 +1,286 @@
+# Synthetic tests for the p95 panel in docs/deployment.md. Run with:
+#   promtool test rules api/tests/usage_queries.test.yml
+# metrics_smoke.py checks that these expressions match the documented ones.
+evaluation_interval: 1m
+fuzzy_compare: true
+tests:
+  - name: no observations since the counters started
+    interval: 1m
+    input_series:
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.01"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.025"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.05"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.1"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.25"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.5"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="1.0"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="2.5"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="5.0"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}'
+        values: '0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: &quantile >-
+          histogram_quantile(0.95, sum by (le) (rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api"}[1h])))
+          and (sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}[1h])) >= 0.95 * sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h])))
+          and (sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h])) > 0)
+          and (count(sum by (le) (rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api"}[1h]))) == 11)
+        eval_time: 60m
+        exp_samples: []
+      - expr: &overflow >-
+          (sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}[1h])) < 0.95 * sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h])))
+          and (sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h])) > 0)
+          and (count(sum by (le) (rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api"}[1h]))) == 11)
+        eval_time: 60m
+        exp_samples: []
+  - name: no new observations in the window
+    interval: 1m
+    input_series:
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.01"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.025"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.05"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.1"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.25"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.5"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="1.0"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="2.5"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="5.0"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}'
+        values: '10000x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}'
+        values: '10000x60'
+    promql_expr_test:
+      - expr: *quantile
+        eval_time: 60m
+        exp_samples: []
+      - expr: *overflow
+        eval_time: 60m
+        exp_samples: []
+  - name: a missing bucket
+    interval: 1m
+    input_series:
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.01"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.025"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.05"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.1"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.25"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.5"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="1.0"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="5.0"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}'
+        values: '10000+20x60'
+    promql_expr_test:
+      - expr: *quantile
+        eval_time: 60m
+        exp_samples: []
+      - expr: *overflow
+        eval_time: 60m
+        exp_samples: []
+  - name: no overflow
+    interval: 1m
+    input_series:
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.01"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.025"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.05"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.1"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.25"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.5"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="1.0"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="2.5"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="5.0"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}'
+        values: '10000+20x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}'
+        values: '10000+20x60'
+    promql_expr_test:
+      - expr: *quantile
+        eval_time: 60m
+        exp_samples:
+          - labels: '{}'
+            value: 0.0475
+      - expr: *overflow
+        eval_time: 60m
+        exp_samples: []
+  - name: exactly 5% overflow shows the quantile
+    # Whole rates per second. With others, float rounding can move an exact tie.
+    interval: 1m
+    input_series:
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.01"}'
+        values: '100000+600x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.025"}'
+        values: '100000+600x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.05"}'
+        values: '100000+600x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.1"}'
+        values: '100000+600x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.25"}'
+        values: '100000+600x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.5"}'
+        values: '100000+600x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="1.0"}'
+        values: '100000+600x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="2.5"}'
+        values: '100000+600x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="5.0"}'
+        values: '100000+1080x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}'
+        values: '100000+1140x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}'
+        values: '100000+1200x60'
+    promql_expr_test:
+      - expr: *quantile
+        eval_time: 60m
+        exp_samples:
+          - labels: '{}'
+            value: 10
+      - expr: *overflow
+        eval_time: 60m
+        exp_samples: []
+  - name: more than 5% overflow
+    interval: 1m
+    input_series:
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.01"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.025"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.05"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.1"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.25"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.5"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="1.0"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="2.5"}'
+        values: '10000+10x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="5.0"}'
+        values: '10000+18x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}'
+        values: '10000+18x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}'
+        values: '10000+20x60'
+    promql_expr_test:
+      - expr: *quantile
+        eval_time: 60m
+        exp_samples: []
+      - expr: *overflow
+        eval_time: 60m
+        exp_samples:
+          - labels: '{}'
+            value: 0.3
+  - name: only overflow returns a sample with value zero
+    interval: 1m
+    input_series:
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.01"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.025"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.05"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.1"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.25"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.5"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="1.0"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="2.5"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="5.0"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}'
+        values: '10000+0x60'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}'
+        values: '10000+20x60'
+    promql_expr_test:
+      - expr: *quantile
+        eval_time: 60m
+        exp_samples: []
+      - expr: *overflow
+        eval_time: 60m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+  - name: sparse samples extrapolate differently at the 5% boundary
+    interval: 15m
+    input_series:
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.01"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.025"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.05"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.1"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.25"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="0.5"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="1.0"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="2.5"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="5.0"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}'
+        values: '_ 0 _ 19 _'
+      - series: 'starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}'
+        values: '_ 20 _ 40 _'
+    promql_expr_test:
+      - expr: *quantile
+        eval_time: 60m
+        exp_samples: []
+      - expr: *overflow
+        eval_time: 60m
+        exp_samples:
+          - labels: '{}'
+            value: 0.007916666666666667
+      # The observed ratio is 19/20, but the estimated rates are not.
+      - expr: >-
+          (max_over_time(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}[1h]) - min_over_time(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}[1h]))
+          / ignoring(le) (max_over_time(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h]) - min_over_time(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h]))
+        eval_time: 60m
+        exp_samples:
+          - labels: '{job="starscout-api"}'
+            value: 0.95

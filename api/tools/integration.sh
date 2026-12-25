@@ -10,8 +10,8 @@ if [[ ${1:-} != --isolated ]]; then
 fi
 shift
 mode=${1:-}
-[[ $mode =~ ^(reference|all|images|guard|comparators|extension|usage|screen)$ ]] || {
-    echo "Usage: $0 {reference|all|images|guard|comparators|extension|usage|screen} [--check-cleanup] [--local-postgres BIN] [-- SCREEN_ARGS]" >&2
+[[ $mode =~ ^(reference|all|images|guard|comparators|extension|usage|screen|metrics)$ ]] || {
+    echo "Usage: $0 {reference|all|images|guard|comparators|extension|usage|screen|metrics} [--check-cleanup] [--local-postgres BIN] [-- SCREEN_OR_METRICS_ARGS]" >&2
     exit 2
 }
 shift
@@ -41,7 +41,7 @@ while (($#)); do
         --capture) [[ $mode == reference ]]; capture=(--capture); shift ;;
         --local-postgres) pgbin=$(realpath "$2"); shift 2 ;;
         --local-postgres-lib) export LD_LIBRARY_PATH; LD_LIBRARY_PATH=$(realpath "$2"); shift 2 ;;
-        --) [[ $mode == screen ]]; shift; extra=("$@"); break ;;
+        --) [[ $mode == screen || $mode == metrics ]]; shift; extra=("$@"); break ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -250,6 +250,7 @@ case "$mode" in
     comparators) run_child "$python" "$root/api/tools/verify.py" comparators --rust "$root/api/target/debug/starscout-api" ;;
     extension) run_child "$python" "$root/api/tools/extension_check.py" "$root/api/target/debug/starscout-api" ;;
     usage) run_child "$python" "$root/api/tools/usage_check.py" "$root/api/target/debug/starscout-api" ;;
+    metrics) run_child "$python" "$root/api/tools/metrics_smoke.py" "$root/api/target/debug/starscout-api" "${extra[@]}" ;;
     screen) run_child "$python" "$root/api/tools/local_screen.py" "${extra[@]}" ;;
     images) run_child "$python" "$root/api/tools/images.py" "$project" "$db_id" "$volume" ;;
 esac
