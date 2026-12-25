@@ -50,6 +50,8 @@ const UNKNOWN_VISIBILITY_RETRY_MS = 60_000;
 // through notPublicHref.
 const PRIVATE_VISIBILITY_RECHECK_MS = 5 * 60_000;
 const GITHUB_API_TIMEOUT_MS = 5_000;
+const DESKTOP_LABEL_CLASS = 'starscout-badge-label';
+const DESKTOP_ICON_INDENT_PX = 24;
 const STAR_COUNT_TEXT = /^[\d.,]+\s*[kmb]?\s+stars?$/i;
 
 const visibilityCache = new Map<string, { result: Promise<RepositoryVisibility>; expiresAt: number }>();
@@ -68,6 +70,12 @@ function installBadgeUpdater() {
     if (notPublicHref !== null && window.location.href !== notPublicHref) {
       notPublicHref = null;
     }
+    // After SPA navigation, remove the previous page's badge at once instead
+    // of after the refresh delay.
+    const staleBadge = document.getElementById(BADGE_ID);
+    if (staleBadge && staleBadge.dataset.starscoutHref !== window.location.href) {
+      removeBadge();
+    }
     // Do not reset a pending timer: frequent DOM mutations would postpone the
     // refresh forever. refreshBadge() reads the URL and DOM when it runs.
     if (retryTimer !== undefined || !needsRefresh(window.location.href, parseGitHubRepo(window.location))) {
@@ -85,6 +93,8 @@ function installBadgeUpdater() {
     childList: true,
     subtree: true,
   });
+  // Back and forward can change the URL before GitHub changes the DOM.
+  window.addEventListener('popstate', update);
   // GitHub switches between its narrow and wide layouts with CSS only, which
   // causes no DOM mutation.
   window.addEventListener('resize', update);
@@ -600,6 +610,12 @@ function createDesktopBadge(
   badge.setAttribute('data-view-component', 'true');
   badge.className = 'Link Link--muted';
   applyMutedLinkStyle(badge);
+  // Hanging indent: a wrapped label starts under the text, not under the
+  // icon. 24px is the 16px icon plus its 8px mr-2 margin. The icon stays
+  // inline, so it keeps GitHub's own vertical alignment.
+  badge.style.display = 'inline-block';
+  badge.style.paddingLeft = `${DESKTOP_ICON_INDENT_PX}px`;
+  badge.style.textIndent = `-${DESKTOP_ICON_INDENT_PX}px`;
   badge.href = '#';
 
   // Search icon SVG
@@ -608,18 +624,23 @@ function createDesktopBadge(
   </svg>`;
   if (spaceAfterIcon) badge.append(' ');
 
-  // Split text into bold part and rest
+  badge.append(createDesktopLabel(text, percent));
+  return badge;
+}
+
+function createDesktopLabel(text: string, percent: number | null): HTMLSpanElement {
+  const label = document.createElement('span');
+  label.className = DESKTOP_LABEL_CLASS;
   const match = text.match(/^(.+?)\s+-\s+(.+)$/);
   if (match) {
-    const boldPart = document.createElement('strong');
-    boldPart.textContent = match[1];
-    if (percent !== null) boldPart.style.cssText = percentColor(percent);
-    badge.append(boldPart, ` - ${match[2]}`);
+    const strong = document.createElement('strong');
+    strong.textContent = match[1];
+    if (percent !== null) strong.style.cssText = percentColor(percent);
+    label.append(strong, ` - ${match[2]}`);
   } else {
-    badge.append(text);
+    label.append(text);
   }
-
-  return badge;
+  return label;
 }
 
 function installPopoverInteractions(badge: HTMLElement, result: StarIntegrityResponse): void {
@@ -714,13 +735,12 @@ function updateBadgeText(
       if (percent !== null) boldPart.style.cssText = percentColor(percent);
       badge.append(boldPart, ` - ${match[2]}`);
     } else {
-      const strong = document.createElement('strong');
-      strong.textContent = match[1];
-      if (percent !== null) strong.style.cssText = percentColor(percent);
-      badge.append(strong, ` - ${match[2]}`);
+      badge.append(createDesktopLabel(text, percent));
     }
-  } else {
+  } else if (badge.classList.contains('Link--secondary')) {
     badge.append(text);
+  } else {
+    badge.append(createDesktopLabel(text, percent));
   }
 }
 
@@ -730,9 +750,15 @@ function showPopover(anchor: HTMLElement, result: StarIntegrityResponse) {
   const popover = createPopover(result);
   document.body.append(popover);
 
+  // Keep the popover inside the visible page width, so it adds no
+  // horizontal scrollbar.
+  const margin = 8;
   const rect = anchor.getBoundingClientRect();
+  const viewportWidth = document.documentElement.clientWidth;
+  const maxLeft = viewportWidth - popover.offsetWidth - margin;
+  const left = Math.max(margin, Math.min(rect.left, maxLeft));
   popover.style.top = `${Math.round(rect.bottom + window.scrollY + 8)}px`;
-  popover.style.left = `${Math.round(rect.left + window.scrollX)}px`;
+  popover.style.left = `${Math.round(left + window.scrollX)}px`;
 }
 
 function createPopover(result: StarIntegrityResponse): HTMLDivElement {
@@ -741,7 +767,9 @@ function createPopover(result: StarIntegrityResponse): HTMLDivElement {
   popover.style.cssText = [
     'position:absolute',
     'z-index:2147483647',
+    'box-sizing:border-box',
     'width:320px',
+    'max-width:calc(100vw - 16px)',
     'padding:12px',
     'border:1px solid var(--borderColor-default, #d0d7de)',
     'border-radius:8px',
