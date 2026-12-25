@@ -37,13 +37,18 @@ fn eight_concurrent_clients_can_share_one_bucket_without_resetting_it() {
 }
 
 #[test]
-fn unsafe_proxy_and_resource_config_fail_closed() {
+fn unsafe_proxy_resource_and_scrape_config_fail_closed() {
     for (setting, value) in [
         ("STARSCOUT_TRUSTED_PROXIES", "0.0.0.0/0"),
         ("STARSCOUT_TRUSTED_PROXIES", "*"),
         ("STARSCOUT_DB_POOL_MAX", "0"),
         ("STARSCOUT_INTEGRITY_DEADLINE_MS", "250"),
         ("STARSCOUT_RATE_LIMITER_CAPACITY", "0"),
+        ("STARSCOUT_METRICS_SCRAPE_TOKEN", "change-me"),
+        (
+            "STARSCOUT_METRICS_SCRAPE_TOKEN",
+            "synthetic scrape token with spaces 0123456789",
+        ),
     ] {
         assert!(
             Config::load(|key| {

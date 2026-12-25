@@ -34,6 +34,8 @@ Important variables:
   client-sent forwarding headers, as Caddy does by default. Ingress must replace or append the observed client address
   to `X-Forwarded-For`; the API walks trusted hops from right to left. It ignores
   the header from untrusted direct peers. Verify ingress before cutover.
+- `STARSCOUT_METRICS_SCRAPE_TOKEN` is empty by default, which keeps usage metrics off.
+  See [Private API Usage Metrics](#private-api-usage-metrics) before you set it.
 
 ## Start Services
 
@@ -212,6 +214,192 @@ identity or extension identifiers.
 Repository names are part of the API path, so ingress access logs can contain
 public `owner/repo` identifiers. Keep retention short and avoid
 adding user identity or extension-specific IDs to logs.
+
+## Private API Usage Metrics
+
+The Rust API can count requests to the star integrity endpoint. This is off by default.
+Do not enable it in production until every item in the
+[checklist](#checklist-before-you-enable-metrics) has an operator sign-off. The metric
+contract is in [Plan 002](../plans/002-aggregate-api-usage-stats.md#metric-contract).
+
+The counters show **API requests**. They do not show users, installs or page views.
+Browser and proxy caches answer some requests before they reach the API, and each
+retry that reaches the API counts again. The API holds three sets of cumulative
+counters in memory: requests by status group, successful lookups by dataset
+coverage, and response-start time buckets. A restart sets them to zero. They contain
+no repository, path, IP, user agent, extension ID, or individual time or duration.
+
+`GET /internal/metrics` returns the counters when the request has the correct bearer
+token. All other requests to that path get a 404. If `STARSCOUT_METRICS_SCRAPE_TOKEN`
+is empty, the API counts nothing and the endpoint does not exist.
+
+### Block The Route At The Public Proxy
+
+The token is a second control. The public proxy must reject the route and must not
+forward it. The API cannot do this itself: requests from a host proxy and from a local
+collector arrive from the same Docker gateway address.
+
+Apply the rule to the normalized path, after any rewrite. A rule that compares only
+the raw path misses encoded forms. For Caddy, `path` matches the decoded, cleaned path:
+
+```caddyfile
+YOUR_API_HOST {
+	@private path /internal /internal/*
+	handle @private {
+		respond 404
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8000
+	}
+}
+```
+
+If the site already has `handle` or `route` blocks, put the rule before the block that
+proxies to the API. Check the order in the output of `caddy adapt`.
+
+### Configure The Collector
+
+Reuse a collector only if it meets the checklist. Otherwise run a dedicated Prometheus
+instance and an operator-only dashboard. They are not part of the API Compose
+deployment. The collector must reach the API on the host loopback port. A collector in
+a bridge-network container cannot do this.
+
+```yaml
+global:
+  scrape_interval: 30s
+storage:
+  tsdb:
+    retention:
+      time: 21d
+scrape_configs:
+  - job_name: starscout-api
+    metrics_path: /internal/metrics
+    follow_redirects: false
+    authorization:
+      credentials_file: /etc/prometheus/starscout-scrape-token
+    static_configs:
+      - targets: ["127.0.0.1:8000"]
+```
+
+Only the collector account may read the credentials file. Bind Prometheus to loopback
+(`--web.listen-address=127.0.0.1:9090`). Prometheus deletes a block only after all its
+data expires, and blocks can cover 10% of the retention time. Thus 21 days leaves a
+margin below the 30-day limit. Older Prometheus versions set retention with
+`--storage.tsdb.retention.time=21d` only. Do not configure remote write, federation or
+long-term backups for these series.
+
+Use one scrape target for the one API process. If the API ever runs as more than one
+process, stop and design per-process targets first.
+
+### Checklist Before You Enable Metrics
+
+- [ ] The [isolated smoke test](#isolated-smoke-test) passes for the release commit.
+- [ ] The loaded proxy configuration blocks the route. Send requests **without the
+  token** for `/internal/metrics`, `/internal/metrics/`, `/internal%2Fmetrics` and
+  `/repos/../internal/metrics` (`curl --path-as-is`). Confirm in a proxy rule trace or at the upstream
+  that none are forwarded. A public 404 is not proof, because the API also returns 404.
+- [ ] Only operators can open the collector and the dashboard.
+- [ ] Effective retention is at most 30 days. No export, remote write or longer-lived
+  backup includes these series.
+- [ ] The API runs as one process.
+- [ ] The release image contains the metrics code, and its image ID is recorded.
+
+Never send the production token through the public proxy.
+
+### Enable
+
+1. Build and verify the release image, and pin it in `STARSCOUT_API_IMAGE`. To build from
+   the repository root, use `docker compose --env-file .env -f infra/docker-compose.yml build api`.
+2. Generate a token with `openssl rand -hex 32`. Put it in `STARSCOUT_METRICS_SCRAPE_TOKEN`
+   in `.env` and in the collector's credentials file. The API refuses to start if the token
+   has fewer than 32 characters. Do not put the token in a URL, a command line or a log.
+3. Recreate only the API. A plain `restart` does not read the new environment:
+
+   ```sh
+   docker compose --env-file .env -f infra/docker-compose.yml up -d \
+     --no-build --no-deps --force-recreate api
+   ```
+
+4. Check the running image ID, API health and readiness, and the public `/health` route. In
+   Prometheus, `up{job="starscout-api"}` must be `1`, and all three metric families
+   must have samples.
+5. Record the date, the image ID and the operator who completed the checklist.
+
+### Dashboard
+
+Name the dashboard **StarScout API requests**. Restrict it to operators.
+
+Evaluate the first three panels at midnight UTC with a one-day step, so that each point
+is one complete UTC day. Label them as estimates: scrape boundaries, downtime and
+restarts cause gaps and extrapolation. Do not fill missing data with zero. Show
+collector uptime separately from API requests.
+
+API requests per day:
+
+```promql
+sum(increase(starscout_star_integrity_requests_total{job="starscout-api"}[1d]))
+```
+
+Results by outcome per day (`analyzed` means that the dataset covers the repository):
+
+```promql
+sum by (outcome) (increase(starscout_star_integrity_results_total{job="starscout-api"}[1d]))
+```
+
+Rate limits and server failures per day:
+
+```promql
+sum by (status_group) (increase(starscout_star_integrity_requests_total{job="starscout-api",status_group=~"429|5xx"}[1d]))
+```
+
+p95 time to response headers, successful lookups (estimate):
+
+```promql
+histogram_quantile(0.95, sum by (le) (rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api"}[1h])))
+and (sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}[1h])) >= 0.95 * sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h])))
+and (sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h])) > 0)
+and (count(sum by (le) (rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api"}[1h]))) == 11)
+```
+
+p95 overflow. If this returns a sample, show `>10 s (estimate)`, even if the value of
+the sample is zero:
+
+```promql
+(sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="10.0"}[1h])) < 0.95 * sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h])))
+and (sum(rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api",le="+Inf"}[1h])) > 0)
+and (count(sum by (le) (rate(starscout_star_integrity_response_start_seconds_bucket_total{job="starscout-api"}[1h]))) == 11)
+```
+
+If neither p95 query returns a sample, there is not enough data. Show no value. Sparse
+traffic makes both queries less accurate.
+
+### Turn Metrics Off
+
+1. Remove the value of `STARSCOUT_METRICS_SCRAPE_TOKEN` from `.env`. Unset it in the shell
+   too, because Compose uses a shell value before the `.env` value.
+2. Recreate the API with the `up` command from [Enable](#enable). Do not rebuild.
+3. From the host, send the old token to `http://127.0.0.1:8000/internal/metrics`. The
+   result must be 404. Read the header from a protected file (`curl -H @FILE`), so that
+   the token does not appear in the process list.
+4. Remove the scrape target and the credentials file. Stored samples expire with the
+   collector's retention time.
+
+This does not change the public API. Keep the proxy rule in place. A rollback to an image
+without the metrics code also ends collection.
+
+### Isolated Smoke Test
+
+This test starts the API with synthetic data, a real Caddy and a real Prometheus on
+loopback ports. It uses the proxy rule, scrape configuration and queries from this page,
+and removes everything that it starts. It does not contact production or GitHub. Use
+verified release binaries and absolute paths:
+
+```sh
+(cd backend && uv sync --locked)
+(cd api && cargo build --locked)
+bash api/tools/integration.sh metrics --check-cleanup -- \
+  --caddy /path/to/caddy --prometheus /path/to/prometheus --promtool /path/to/promtool
+```
 
 ## Extension Backend URL
 

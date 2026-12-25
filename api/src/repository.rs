@@ -91,6 +91,16 @@ impl Repository {
         Ok(Self { pool, statement })
     }
 
+    /// A pool that connects on first use, for router tests without a database.
+    #[cfg(test)]
+    pub fn disconnected(dsn: &str, acquire: Duration, statement: Duration) -> Self {
+        let options = PgPoolOptions::new().acquire_timeout(acquire);
+        Self {
+            pool: options.connect_lazy(dsn).unwrap(),
+            statement,
+        }
+    }
+
     async fn acquire(&self) -> Result<PoolConnection<Postgres>, sqlx::Error> {
         let start = Instant::now();
         let conn = self.pool.acquire().await;

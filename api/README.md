@@ -54,6 +54,12 @@ Do not trust a forwarding header until the direct peer and forwarding chain
 are verified. `LOG_LEVEL=debug` exposes request timings by route template, pool
 checkout timings and upstream/cache events without logging repository keys.
 
+`METRICS_SCRAPE_TOKEN` is empty by default. If it is set, the API counts star
+integrity requests in memory and serves the totals at `GET /internal/metrics` to
+a collector with that bearer token. The public proxy must block this route. Read
+[Private API Usage Metrics](../docs/deployment.md#private-api-usage-metrics) first.
+The `metrics` mode of the wrapper tests this with real Caddy and Prometheus binaries.
+
 ## Benchmark tooling
 
 ### MacBook screening

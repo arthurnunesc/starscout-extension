@@ -13,6 +13,7 @@ use axum::{
     body::{Body, HttpBody},
     extract::{ConnectInfo, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
+    middleware::from_fn_with_state,
     response::{Html, IntoResponse, Response},
 };
 use futures_util::FutureExt;
@@ -28,6 +29,7 @@ use crate::{
     config::Config,
     github::GitHub,
     integrity::Integrity,
+    metrics::{self, Analyzed, Metrics},
     rate_limit::{self, Decision, Limiter},
     refresh::Refresh,
     repository::Repository,
@@ -77,13 +79,17 @@ impl App {
         db.ready()
             .await
             .map_err(|_| "Required Postgres tables or permissions unavailable")?;
+        Ok(Self::new(config, github, db))
+    }
+
+    fn new(config: Config, github: GitHub, db: Repository) -> Self {
         let cache_control = format!("public, max-age={}", config.max_age)
             .parse()
             .unwrap();
         let mut openapi: Value = serde_json::from_str(include_str!("../openapi.json")).unwrap();
         openapi["info"] = json!({"title": config.name, "version": config.version});
         let config = Arc::new(config);
-        Ok(Self(Arc::new(AppState {
+        Self(Arc::new(AppState {
             admission: Arc::new(Semaphore::new(config.admission)),
             refresh: Refresh::new(config.clone(), db.clone(), github),
             config,
@@ -93,11 +99,15 @@ impl App {
             openapi,
             cache_control,
             overloaded: AtomicU64::new(0),
-        })))
+        }))
     }
 
     pub fn router(&self) -> Router {
-        Router::new().fallback(dispatch).with_state(self.clone())
+        let router = Router::new().fallback(dispatch).with_state(self.clone());
+        match &self.0.config.metrics_token {
+            Some(token) => router.layer(from_fn_with_state(Metrics::new(token), metrics::observe)),
+            None => router,
+        }
     }
 
     pub fn stop(&self) {
@@ -138,7 +148,7 @@ fn unavailable() -> Response {
         .into_response()
 }
 
-fn error(status: StatusCode, message: &'static str) -> Response {
+pub(crate) fn error(status: StatusCode, message: &'static str) -> Response {
     (status, Json(json!({"detail":message}))).into_response()
 }
 
@@ -178,17 +188,20 @@ fn route<'a>(path: &'a str, config: &Config, peer: IpAddr) -> Option<Route<'a>> 
         "/docs" if config.docs => Some(Route::Docs),
         "/docs/oauth2-redirect" if config.docs => Some(Route::OAuth),
         "/redoc" if config.docs => Some(Route::Redoc),
-        _ => {
-            let mut fields = path.strip_prefix("/repos/")?.split('/');
-            match (fields.next(), fields.next(), fields.next(), fields.next()) {
-                (Some(owner), Some(repo), Some("star-integrity"), None)
-                    if !owner.is_empty() && !repo.is_empty() =>
-                {
-                    Some(Route::Integrity(owner, repo))
-                }
-                _ => None,
-            }
+        _ => integrity_path(path).map(|(owner, repo)| Route::Integrity(owner, repo)),
+    }
+}
+
+/// The owner and repo segments of a decoded lookup path, before validation.
+pub(crate) fn integrity_path(path: &str) -> Option<(&str, &str)> {
+    let mut fields = path.strip_prefix("/repos/")?.split('/');
+    match (fields.next(), fields.next(), fields.next(), fields.next()) {
+        (Some(owner), Some(repo), Some("star-integrity"), None)
+            if !owner.is_empty() && !repo.is_empty() =>
+        {
+            Some((owner, repo))
         }
+        _ => None,
     }
 }
 
@@ -421,7 +434,14 @@ async fn serve(
             let permit = Arc::new(permit);
             let deadline = start + app.config.deadline;
             match timeout_at(deadline, lookup(app, format!("{owner}/{repo}"), deadline, &permit)).await {
-                Ok(Ok(payload)) => ([(header::CACHE_CONTROL, app.cache_control.clone())], Json(payload)).into_response(),
+                Ok(Ok(payload)) => {
+                    let analyzed = Analyzed(payload.analyzed);
+                    let headers = [(header::CACHE_CONTROL, app.cache_control.clone())];
+                    let mut response = (headers, Json(payload)).into_response();
+                    // A serialization failure also produces a response, but not a 200.
+                    response.extensions_mut().insert(analyzed);
+                    response
+                }
                 _ => unavailable(),
             }
         }
@@ -470,4 +490,150 @@ async fn lookup(
         app.refresh.get(&key, deadline, permit).await?
     };
     Ok(Integrity::analyzed(key, aggregate, metadata))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::to_bytes;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    const TOKEN: &str = "synthetic-scrape-token-0123456789abcdef";
+    const LOOKUP: &str = "/repos/Owner/repo/star-integrity";
+
+    /// The real router with a database that never accepts a connection.
+    fn app(rate: &str, token: Option<&str>) -> App {
+        let config = Config::load(|key| match key {
+            "STARSCOUT_DATABASE_URL" => Some("postgresql://fixture@127.0.0.1:1/fixture".into()),
+            "STARSCOUT_REPO_INTEGRITY_RATE_LIMIT_PER_MINUTE" => Some(rate.into()),
+            "STARSCOUT_DB_ACQUIRE_MS" => Some("50".into()),
+            "STARSCOUT_METRICS_SCRAPE_TOKEN" => token.map(str::to_owned),
+            _ => None,
+        })
+        .unwrap();
+        let github = GitHub::new(
+            config.github_base.clone(),
+            None,
+            config.github_connect,
+            None,
+        );
+        let db = Repository::disconnected(&config.dsn, config.acquire, config.statement);
+        App::new(config, github.unwrap(), db)
+    }
+
+    async fn send(router: &Router, method: &str, uri: &str, headers: &[(&str, &str)]) -> Response {
+        let mut req = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        let req = req.body(Body::empty()).unwrap();
+        router.clone().oneshot(req).await.unwrap()
+    }
+
+    /// Nonzero samples from an authorized scrape.
+    async fn samples(router: &Router) -> Vec<String> {
+        let auth = format!("Bearer {TOKEN}");
+        let response = send(
+            router,
+            "GET",
+            "/internal/metrics",
+            &[("authorization", &auth)],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1 << 16).await.unwrap();
+        String::from_utf8(body.to_vec())
+            .unwrap()
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.ends_with(" 0"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn requests(group: &str, count: u64) -> String {
+        format!("starscout_star_integrity_requests_total{{status_group=\"{group}\"}} {count}")
+    }
+
+    #[tokio::test]
+    async fn metrics_count_each_failure_once_and_ignore_other_routes() {
+        let router = app("0", Some(TOKEN)).router();
+        let preflight = [
+            ("origin", "https://github.com"),
+            ("access-control-request-method", "GET"),
+        ];
+        for (method, uri, headers, status) in [
+            ("GET", "/health", &[][..], 200),
+            ("GET", "/docs", &[], 200),
+            ("GET", "/openapi.json", &[], 200),
+            ("GET", "/unmatched/star-integrity", &[], 404),
+            ("GET", "/repos/Owner/repo/star-integrity/", &[], 307),
+            ("HEAD", LOOKUP, &[], 405),
+            ("OPTIONS", LOOKUP, &preflight, 200),
+        ] {
+            let response = send(&router, method, uri, headers).await;
+            assert_eq!(response.status(), status, "{method} {uri}");
+        }
+        assert!(samples(&router).await.is_empty());
+
+        let invalid = send(
+            &router,
+            "GET",
+            "/repos/bad%20owner/repo/star-integrity",
+            &[],
+        )
+        .await;
+        assert_eq!(invalid.status(), 422);
+        let unavailable = send(&router, "GET", LOOKUP, &[]).await;
+        assert_eq!(unavailable.status(), 503);
+        assert_eq!(
+            samples(&router).await,
+            [requests("4xx", 1), requests("5xx", 1)]
+        );
+    }
+
+    #[tokio::test]
+    async fn metrics_separate_rate_limits_and_registries() {
+        let limited = app("1", Some(TOKEN)).router();
+        let other = app("1", Some(TOKEN)).router();
+        for status in [503, 429, 429] {
+            assert_eq!(send(&limited, "GET", LOOKUP, &[]).await.status(), status);
+        }
+        assert_eq!(
+            samples(&limited).await,
+            [requests("429", 2), requests("5xx", 1)]
+        );
+        assert!(samples(&other).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn metrics_count_a_handler_panic_as_one_server_failure() {
+        let app = app("1", Some(TOKEN));
+        let state = app.0.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = state.limiter.lock().unwrap();
+            panic!("synthetic lock poisoning");
+        })
+        .join();
+        let router = app.router();
+        assert_eq!(send(&router, "GET", LOOKUP, &[]).await.status(), 500);
+        assert_eq!(samples(&router).await, [requests("5xx", 1)]);
+    }
+
+    #[tokio::test]
+    async fn metrics_are_off_without_a_token() {
+        for token in [None, Some(""), Some("  ")] {
+            let router = app("0", token).router();
+            for auth in ["Bearer ", "Bearer   ", &format!("Bearer {TOKEN}")] {
+                let response = send(
+                    &router,
+                    "GET",
+                    "/internal/metrics",
+                    &[("authorization", auth)],
+                )
+                .await;
+                assert_eq!(response.status(), 404);
+            }
+        }
+    }
 }
